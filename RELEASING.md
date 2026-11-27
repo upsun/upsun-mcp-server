@@ -52,29 +52,23 @@ gh release create vX.Y.Z --title vX.Y.Z --notes-file notes.md
 
 ## 4. Deploy
 
-The server runs on an Upsun project with two environments: `main` (production,
-`mcp.upsun.com`) and `staging`, a child of `main`. Both use manual deployments:
-a push builds the release, and `upsun environment:deploy` makes it live.
-Production deploys with the rolling strategy, which needs the project's
-maintenance window to be set.
+The server runs on an Upsun project with two environments:
 
-1. Add the project's Git remote once:
+- `main`: production at `https://mcp.upsun.com/`, with Upsun Auth at
+  `auth.upsun.com`. It uses manual deployments: a push builds the release, and
+  `upsun environment:deploy` makes it live. It deploys with the rolling
+  strategy, which needs the project's maintenance window to be set.
+- `staging`: a child of `main` at `https://mcp.upsun.plat.farm/`, with the
+  staging Auth at `auth.upsun.plat.farm`. It uses automatic deployments. The
+  `Deploy staging` workflow pushes each commit of `main` to it after CI passes,
+  with the `UPSUN_CLI_TOKEN` repository secret. Staging is never paused.
 
-   ```bash
-   git remote add upsun "$(upsun project:info -p <project-id> git)"
-   ```
+1. Make sure that staging runs the release: the `Deploy staging` run for the
+   release PR's merge commit must succeed.
 
-2. Deploy the tag to staging and smoke-test it:
-
-   ```bash
-   git fetch origin --tags
-   upsun environment:resume -p <project-id> -e staging
-   git push upsun vX.Y.Z^{commit}:refs/heads/staging
-   upsun environment:deploy -p <project-id> -e staging
-   ```
-
-   Check the OAuth metadata at `/.well-known/oauth-authorization-server`,
-   then connect an MCP client and call the tools the release changed.
+2. Smoke-test staging: check the OAuth metadata at
+   `/.well-known/oauth-authorization-server`, then connect an MCP client and
+   call the tools the release changed.
 
    Run the end-to-end suite (see "End-to-end tests" in `README.md`) against
    staging. A failure stops the release. On staging, the Observability and
@@ -85,9 +79,16 @@ maintenance window to be set.
    (cd upsun-mcp && MCP_E2E_SKIP_OBSERVABILITY=1 MCP_E2E_PROJECT=<staging-fixture> npm run test:e2e)
    ```
 
-3. Deploy the tag to production without downtime:
+3. Add the project's Git remote once:
 
    ```bash
+   git remote add upsun "$(upsun project:info -p <project-id> git)"
+   ```
+
+4. Deploy the tag to production without downtime:
+
+   ```bash
+   git fetch origin --tags
    git push upsun vX.Y.Z^{commit}:refs/heads/main
    upsun environment:deploy -p <project-id> -e main --strategy=rolling
    ```
@@ -106,12 +107,6 @@ maintenance window to be set.
    ```bash
    git push --force upsun vA.B.C^{commit}:refs/heads/main
    upsun environment:deploy -p <project-id> -e main --strategy=rolling
-   ```
-
-4. Pause staging:
-
-   ```bash
-   upsun environment:pause -p <project-id> -e staging
    ```
 
 Configuration comes from code defaults in `upsun-mcp/src/core/config.ts`, with
