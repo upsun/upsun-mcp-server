@@ -1,4 +1,5 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
+import { Configuration } from 'upsun-sdk-node';
 import { z } from 'zod';
 import { McpAdapter } from '../../src/core/adapter';
 import { registerBackup } from '../../src/command/backup';
@@ -52,17 +53,25 @@ const makeMockBackupTask = () =>
     delete: jest.fn(async () => acceptedResponse),
     get: jest.fn(async (_projectId: string, _environmentId: string, _backupId: string) => backup),
     list: jest.fn(async (_projectId: string, _environmentId: string) => [backup]),
-    restore: jest.fn(
-      async (_projectId: string, _environmentId: string, _backupId: string) => 'TODO'
-    ),
     client: {},
     bckApi: {},
   }) as any;
 
+type FetchMock = jest.Mock<(input: string, init?: RequestInit) => Promise<Response>>;
+
+// restore-backup calls the backups API directly, through the client's fetch.
+const restoreFetch = jest.fn() as FetchMock;
+
 const makeMockAdapter = () => {
   const backupApi = makeMockBackupTask();
   return {
-    client: { backups: backupApi },
+    client: {
+      backups: backupApi,
+      apiConfig: new Configuration({
+        basePath: 'https://api.example.test',
+        fetchApi: restoreFetch,
+      }),
+    },
     server: { tool: jest.fn() },
     isMode: () => true,
   } as unknown as McpAdapter;
@@ -167,7 +176,8 @@ describe('Backup Command Module', () => {
         'restore-backup',
         {
           annotations: { destructiveHint: true },
-          description: 'Restore a backups of upsun project',
+          description:
+            'Restore a backup of an environment on upsun project, into the same environment or a new one',
           inputSchema: expect.any(Object),
         },
         expect.any(Function),
@@ -478,114 +488,95 @@ describe('Backup Command Module', () => {
   describe('restore-backup tool', () => {
     beforeEach(() => {
       registerBackup(mockAdapter);
+      restoreFetch.mockReset();
+      restoreFetch.mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ status: 'Accepted', code: 202 }), {
+            status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          })
+      );
     });
 
-    it('should return TODO for restore backup with all parameters', async () => {
-      const callback = toolCallbacks['restore-backup'];
-      const params = {
-        project_id: 'test-project-13',
+    function restoreRequest(): { url: string; method?: string; body: unknown } {
+      const [url, init] = restoreFetch.mock.calls[0];
+      return { url, method: init?.method, body: JSON.parse(init?.body as string) };
+    }
+
+    it('restores into the same environment, with code and resources by default', async () => {
+      const result = await callThroughInputSchema('restore-backup', {
+        project_id: 'abcdefghij234',
         environment_name: 'main',
-        target_environment_name: 'staging',
-        no_code: false,
-        no_resources: false,
-        resources_init: 'backup',
-      };
-
-      const result = await callback(params);
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify('TODO', null, 2),
-          },
-        ],
+        backup_id: realBackupId,
       });
+
+      expect(restoreRequest()).toEqual({
+        url: `https://api.example.test/projects/abcdefghij234/environments/main/backups/${realBackupId}/restore`,
+        method: 'POST',
+        body: {
+          restore_code: true,
+          restore_resources: true,
+          resources: { init: 'backup' },
+        },
+      });
+      expect(JSON.parse(result.content[0].text)).toEqual({ status: 'Accepted', code: 202 });
     });
 
-    it('should handle restore backup with default parameters', async () => {
-      const callback = toolCallbacks['restore-backup'];
-      const params = {
-        project_id: 'test-project-13',
+    it('maps the options to the restore input', async () => {
+      await callThroughInputSchema('restore-backup', {
+        project_id: 'abcdefghij234',
         environment_name: 'main',
-        target_environment_name: 'new-env',
-      };
-
-      const result = await callback(params);
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify('TODO', null, 2),
-          },
-        ],
-      });
-    });
-
-    it('should handle restore backup with no_code option', async () => {
-      const callback = toolCallbacks['restore-backup'];
-      const params = {
-        project_id: 'test-project-13',
-        environment_name: 'production',
-        target_environment_name: 'disaster-recovery',
+        backup_id: realBackupId,
+        target_environment_name: 'restored',
         no_code: true,
-        no_resources: false,
-      };
-
-      const result = await callback(params);
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify('TODO', null, 2),
-          },
-        ],
-      });
-    });
-
-    it('should handle restore backup with no_resources option', async () => {
-      const callback = toolCallbacks['restore-backup'];
-      const params = {
-        project_id: 'test-project-13',
-        environment_name: 'main',
-        target_environment_name: 'code-only-env',
-        no_code: false,
         no_resources: true,
-      };
+        resources_init: 'parent',
+      });
 
-      const result = await callback(params);
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify('TODO', null, 2),
-          },
-        ],
+      expect(restoreRequest().body).toEqual({
+        environment_name: 'restored',
+        restore_code: false,
+        restore_resources: false,
+        resources: { init: 'parent' },
       });
     });
 
-    it('should handle restore backup with custom resources_init', async () => {
-      const callback = toolCallbacks['restore-backup'];
-      const params = {
-        project_id: 'test-project-13',
-        environment_name: 'main',
-        target_environment_name: 'custom-restore',
-        resources_init: 'environment',
-      };
+    it('requires a backup ID', () => {
+      expect(() =>
+        z
+          .object(toolConfigs['restore-backup'].inputSchema)
+          .parse({ project_id: 'abcdefghij234', environment_name: 'main' })
+      ).toThrow();
+    });
 
-      const result = await callback(params);
+    it('refuses an unknown resources_init', () => {
+      expect(() =>
+        z.object(toolConfigs['restore-backup'].inputSchema).parse({
+          project_id: 'abcdefghij234',
+          environment_name: 'main',
+          backup_id: realBackupId,
+          resources_init: 'environment',
+        })
+      ).toThrow();
+    });
 
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify('TODO', null, 2),
-          },
-        ],
-      });
+    it('throws the API error', async () => {
+      restoreFetch.mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ message: 'Not Found' }), {
+            status: 404,
+            statusText: 'Not Found',
+            headers: { 'Content-Type': 'application/json' },
+          })
+      );
+
+      await expect(
+        callThroughInputSchema('restore-backup', {
+          project_id: 'abcdefghij234',
+          environment_name: 'main',
+          backup_id: realBackupId,
+        })
+      ).rejects.toThrow('404');
     });
   });
 
@@ -606,14 +597,6 @@ describe('Backup Command Module', () => {
           params: { project_id: 'proj', environment_name: 'env', backup_id: 'backup' },
         },
         { name: 'list-backup', params: { project_id: 'proj', environment_name: 'env' } },
-        {
-          name: 'restore-backup',
-          params: {
-            project_id: 'proj',
-            environment_name: 'env',
-            target_environment_name: 'target',
-          },
-        },
       ];
 
       for (const { name, params } of callbacks) {
@@ -672,15 +655,6 @@ describe('Backup Command Module', () => {
             code: '',
             resources: [],
             description: '',
-          });
-        } else if (name === 'restore-backup') {
-          expect(result).toEqual({
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify('TODO', null, 2),
-              },
-            ],
           });
         } else {
           expect(result).toEqual({

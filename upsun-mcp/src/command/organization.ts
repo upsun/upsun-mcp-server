@@ -83,9 +83,10 @@ export function registerOrganization(adapter: McpAdapter): void {
       },
       ToolWrapper.trace('delete-organization', async ({ organization_id }) => {
         log.debug(`Delete Organization: ${organization_id}`);
-        const result = await adapter.client.organizations.delete(organization_id);
+        // The API answers 204 with no body.
+        await adapter.client.organizations.delete(organization_id);
 
-        return Response.json(result);
+        return Response.text(`Organization ${organization_id} deleted`);
       })
     );
   }

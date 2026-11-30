@@ -163,9 +163,13 @@ describe('Project Command Module', () => {
     });
 
     it('deletes a project successfully', async () => {
+      // The API answers 204 with no body, so the SDK resolves to undefined.
+      mockClient.projects.delete.mockResolvedValueOnce(undefined);
       const result = await toolCallbacks['delete-project']({ project_id: 'test-project-13' });
       expect(mockClient.projects.delete).toHaveBeenCalledWith('test-project-13');
-      expect(result).toHaveProperty('content');
+      expect(result).toEqual({
+        content: [{ type: 'text', text: 'Project test-project-13 is being deleted' }],
+      });
     });
 
     it('handles delete errors', async () => {

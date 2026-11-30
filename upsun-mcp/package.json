@@ -23,7 +23,9 @@
     "test:coverage:ci": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --ci --watchAll=false --passWithNoTests",
     "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
     "test:ci": "NODE_OPTIONS=--experimental-vm-modules jest --ci --watchAll=false --passWithNoTests",
-    "coverage:check": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --passWithNoTests"
+    "coverage:check": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --passWithNoTests",
+    "test:integration": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest -c jest.integration.config.ts",
+    "test:integration:coverage": "npm run build && c8 --reporter=text --reporter=lcov --include \"src/**\" --exclude-after-remap --report-dir coverage-integration env NODE_OPTIONS=--experimental-vm-modules jest -c jest.integration.config.ts"
   },
   "files": [
     "build"
@@ -49,12 +51,14 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0",
     "@types/node": "^26.6.5",
     "@types/pino": "^7.0",
     "@types/supertest": "^7.2.1",
+    "c8": "^12.0.0",
     "eslint": "10.13",
     "jest": "^30.5",
     "prettier": "^3.9",

@@ -1,0 +1,94 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ENTRYPOINT = join(dirname(fileURLToPath(import.meta.url)), '../../../build/index.js');
+
+/** The built server (`build/index.js`), run as a child process. */
+export class ServerProcess {
+  private output = '';
+
+  private constructor(
+    private readonly child: ChildProcess,
+    readonly url: string
+  ) {
+    for (const stream of [child.stdout, child.stderr]) {
+      stream?.on('data', chunk => {
+        this.output += chunk;
+        // MCP_INTEGRATION_LOG_LEVEL shows the server's logs.
+        if (process.env.MCP_INTEGRATION_LOG_LEVEL) {
+          process.stderr.write(chunk);
+        }
+      });
+    }
+  }
+
+  /** The URL that the token audience must name. */
+  get mcpUrl(): string {
+    return `${this.url}/mcp`;
+  }
+
+  /** Starts the server with the Upsun API and Auth URLs pointing at a mock, and waits for /health. */
+  static async start(mockUrl: string): Promise<ServerProcess> {
+    const port = await freePort();
+    const url = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, [ENTRYPOINT], {
+      env: {
+        PATH: process.env.PATH,
+        // Set by c8, to collect the server's coverage.
+        ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }),
+        NODE_ENV: 'test',
+        SKIP_DOTENV_LOAD: 'true',
+        PORT: String(port),
+        LOG_LEVEL: process.env.MCP_INTEGRATION_LOG_LEVEL ?? 'WARN',
+        API_URL: mockUrl,
+        OAUTH_URL: mockUrl,
+        OAUTH_BASE_URL: `${url}/`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const server = new ServerProcess(child, url);
+    await server.waitForHealth();
+    return server;
+  }
+
+  async stop(): Promise<void> {
+    if (this.child.exitCode !== null) {
+      return;
+    }
+    const exited = new Promise(resolve => this.child.once('exit', resolve));
+    this.child.kill('SIGTERM');
+    await exited;
+  }
+
+  private async waitForHealth(timeoutMs = 15_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.child.exitCode !== null) {
+        throw new Error(`Server exited with code ${this.child.exitCode}:\n${this.output}`);
+      }
+      try {
+        if ((await fetch(`${this.url}/health`)).ok) {
+          return;
+        }
+      } catch {
+        // Not listening yet.
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await this.stop();
+    throw new Error(`Server not healthy after ${timeoutMs} ms:\n${this.output}`);
+  }
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as { port: number };
+      srv.close(() => resolve(port));
+    });
+  });
+}
