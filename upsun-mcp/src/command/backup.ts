@@ -25,9 +25,6 @@ import { EnvironmentBackupsApi, Resources8InitEnum } from 'upsun-sdk-node';
  * - list-backup: Lists all backups for an environment
  * - restore-backup: Restores an environment from a backup
  *
- * @note Many of these tools are currently marked as "TODO" and will return
- * placeholder responses until implementation is complete.
- *
  * @param adapter - The MCP adapter instance to register tools with
  *
  * @example
