@@ -49,7 +49,9 @@ export class MockApi {
     this.privateKey = privateKey;
     this.jwk = { ...(await exportJWK(publicKey)), kid: 'mock-key', alg: 'ES256', use: 'sig' };
     this.server = createServer((req, res) => this.handle(req, res));
-    await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once('error', reject).listen(0, '127.0.0.1', resolve);
+    });
     this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
 
