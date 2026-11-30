@@ -111,9 +111,10 @@ export function registerProject(adapter: McpAdapter): void {
       },
       ToolWrapper.trace('delete-project', async ({ project_id }) => {
         log.debug(`Delete Project: ${project_id}`);
-        const result = await adapter.client.projects.delete(project_id);
+        // The API answers 204 with no body.
+        await adapter.client.projects.delete(project_id);
 
-        return Response.json(result);
+        return Response.text(`Project ${project_id} deleted`);
       })
     );
   }

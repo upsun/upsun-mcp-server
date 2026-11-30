@@ -14,8 +14,6 @@ interface WriteCase {
   args: Record<string, unknown>;
   /** The API requests that the call must send, in order (method, path, and body fields if any). */
   sends: Partial<ApiRequest>[];
-  /** A known bug: the case is expected to fail until it is fixed. */
-  bug?: string;
 }
 
 // One row per write tool. Each request path is in the public OpenAPI spec.
@@ -36,6 +34,18 @@ const CASES: WriteCase[] = [
     ],
   },
   {
+    name: 'restore-backup without code, into the same environment',
+    tool: 'restore-backup',
+    args: { ...env, backup_id: SEED.backupId, no_code: true },
+    sends: [
+      {
+        method: 'POST',
+        path: `${e}/backups/${SEED.backupId}/restore`,
+        body: { environment_name: null, restore_code: false, restore_resources: true },
+      },
+    ],
+  },
+  {
     tool: 'delete-project',
     args: { project_id: P },
     sends: [
@@ -45,7 +55,6 @@ const CASES: WriteCase[] = [
         path: `/organizations/${SEED.organizationId}/subscriptions/${SEED.subscriptionId}`,
       },
     ],
-    bug: 'the API answers 204, and Response.json(undefined) is not a valid tool result',
   },
   { tool: 'activate-environment', args: env, sends: [{ method: 'POST', path: `${e}/activate` }] },
   { tool: 'delete-environment', args: env, sends: [{ method: 'DELETE', path: e }] },
@@ -65,9 +74,19 @@ const CASES: WriteCase[] = [
   },
   {
     tool: 'restore-backup',
-    args: { ...env, target_environment_name: 'staging' },
-    sends: [{ method: 'POST', path: `${e}/backups/${SEED.backupId}/restore` }],
-    bug: 'the tool is a stub: it returns "TODO", calls no API, and takes no backup_id',
+    args: { ...env, backup_id: SEED.backupId, target_environment_name: 'restored' },
+    sends: [
+      {
+        method: 'POST',
+        path: `${e}/backups/${SEED.backupId}/restore`,
+        body: {
+          environment_name: 'restored',
+          restore_code: true,
+          restore_resources: true,
+          resources: { init: 'backup' },
+        },
+      },
+    ],
   },
   {
     tool: 'add-certificate',
@@ -115,7 +134,6 @@ const CASES: WriteCase[] = [
     tool: 'delete-organization',
     args: { organization_id: SEED.organizationId },
     sends: [{ method: 'DELETE', path: `/organizations/${SEED.organizationId}` }],
-    bug: 'the API answers 204, and Response.json(undefined) is not a valid tool result',
   },
   {
     tool: 'add-sshkey',
@@ -143,8 +161,7 @@ const CASES: WriteCase[] = [
 describe('write tools with enable-write', () => {
   for (const c of CASES) {
     const name = c.name ?? c.tool;
-    const test = c.bug ? it.failing : it;
-    test(c.bug ? `${name} (known bug: ${c.bug})` : name, async () => {
+    it(name, async () => {
       const before = h.api.requests.length;
       await h.session.callText(c.tool, c.args);
       expect(h.api.requests.slice(before)).toEqual(
