@@ -77,10 +77,12 @@ maintenance window to be set.
    then connect an MCP client and call the tools the release changed.
 
    Run the end-to-end suite (see "End-to-end tests" in `README.md`) against
-   staging. A failure stops the release:
+   staging. A failure stops the release. `MCP_E2E_SKIP_LOGS=1` skips the log
+   tools; remove it if the region of the staging fixture has an observability
+   pipeline:
 
    ```bash
-   (cd upsun-mcp && MCP_E2E_PROJECT=<staging-fixture> npm run test:e2e)
+   (cd upsun-mcp && MCP_E2E_SKIP_LOGS=1 MCP_E2E_PROJECT=<staging-fixture> npm run test:e2e)
    ```
 
 3. Deploy the tag to production without downtime:
