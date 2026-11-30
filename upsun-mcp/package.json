@@ -25,7 +25,9 @@
     "test:ci": "NODE_OPTIONS=--experimental-vm-modules jest --ci --watchAll=false --passWithNoTests",
     "coverage:check": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --passWithNoTests",
     "test:integration": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest -c jest.integration.config.ts",
-    "test:integration:coverage": "npm run build && c8 --reporter=text --reporter=lcov --include \"src/**\" --exclude-after-remap --report-dir coverage-integration env NODE_OPTIONS=--experimental-vm-modules jest -c jest.integration.config.ts"
+    "test:integration:coverage": "npm run build && c8 --reporter=text --reporter=lcov --include \"src/**\" --exclude-after-remap --report-dir coverage-integration env NODE_OPTIONS=--experimental-vm-modules jest -c jest.integration.config.ts",
+    "test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest -c jest.e2e.config.ts",
+    "test:e2e:setup": "scripts/e2e_setup.sh"
   },
   "files": [
     "build"

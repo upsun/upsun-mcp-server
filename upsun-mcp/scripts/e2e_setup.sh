@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Creates the fixture project of the e2e suite: a minimal deployed app with a backup.
+# Staging accounts are reset every week, so run it again when the fixture is gone.
+set -euo pipefail
+
+cli="${MCP_E2E_CLI:-upsunstg}"
+org="${MCP_E2E_ORGANIZATION:?Set MCP_E2E_ORGANIZATION to the organization name or ID}"
+region="${MCP_E2E_REGION:?Set MCP_E2E_REGION to a region ID from: $cli api:curl /regions}"
+
+project_id="$("$cli" project:create --org "$org" --region "$region" --title mcp-e2e-fixture \
+  --default-branch main --no-set-remote --yes)"
+echo "Created project $project_id" >&2
+
+app_dir="$(mktemp -d)"
+trap 'rm -rf "$app_dir"' EXIT
+mkdir -p "$app_dir/.upsun"
+cat >"$app_dir/.upsun/config.yaml" <<'YAML'
+applications:
+  app:
+    type: "python:3.12"
+    web:
+      commands:
+        start: "python -m http.server $PORT"
+routes:
+  "https://{default}/":
+    type: upstream
+    upstream: "app:http"
+YAML
+echo "MCP e2e fixture" >"$app_dir/index.html"
+git -C "$app_dir" init --quiet --initial-branch main
+git -C "$app_dir" add --all
+git -C "$app_dir" -c user.name=mcp-e2e -c user.email=mcp-e2e@example.invalid \
+  commit --quiet --message "Minimal app for the MCP e2e fixture"
+
+(cd "$app_dir" && "$cli" push main --target main --project "$project_id" --wait --yes)
+"$cli" backup:create --project "$project_id" --environment main --wait --yes
+
+echo "export MCP_E2E_PROJECT=$project_id"
