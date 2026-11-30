@@ -10,6 +10,8 @@ region="${MCP_E2E_REGION:?Set MCP_E2E_REGION to a region ID from: $cli api:curl 
 project_id="$("$cli" project:create --org "$org" --region "$region" --title mcp-e2e-fixture \
   --default-branch main --no-set-remote --yes)"
 echo "Created project $project_id" >&2
+# A rerun creates a new project, so name the half-built one for deletion.
+trap 'echo "Setup failed. Delete the project: $cli project:delete --project $project_id" >&2' ERR
 
 app_dir="$(mktemp -d)"
 trap 'rm -rf "$app_dir"' EXIT
