@@ -119,10 +119,17 @@ jobs:
       with:
         node-version: ${{ env.PRIMARY_NODE_VERSION }}
 
-    - name: Build and run integration tests
+    - name: Build and run integration tests, with the server's coverage
       run: |
         cd upsun-mcp
-        npm run test:integration
+        npm run test:integration:coverage
+
+    - name: Archive integration coverage
+      uses: actions/upload-artifact@v7
+      with:
+        name: integration-coverage-report
+        path: upsun-mcp/coverage-integration/
+        retention-days: 30
 
   quality:
     name: Code Quality

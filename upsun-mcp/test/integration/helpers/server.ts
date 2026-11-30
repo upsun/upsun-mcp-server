@@ -36,6 +36,8 @@ export class ServerProcess {
     const child = spawn(process.execPath, [ENTRYPOINT], {
       env: {
         PATH: process.env.PATH,
+        // Set by c8, to collect the server's coverage.
+        ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }),
         NODE_ENV: 'test',
         SKIP_DOTENV_LOAD: 'true',
         PORT: String(port),
