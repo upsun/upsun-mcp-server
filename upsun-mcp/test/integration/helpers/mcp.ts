@@ -8,10 +8,14 @@ import {
 export class McpSession {
   private constructor(private readonly client: Client) {}
 
-  static async open(mcpUrl: string, token: string): Promise<McpSession> {
+  static async open(
+    mcpUrl: string,
+    token: string,
+    headers: Record<string, string> = {}
+  ): Promise<McpSession> {
     const client = new Client({ name: 'upsun-mcp-integration', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      requestInit: { headers: { ...headers, Authorization: `Bearer ${token}` } },
     });
     await client.connect(transport);
     return new McpSession(client);

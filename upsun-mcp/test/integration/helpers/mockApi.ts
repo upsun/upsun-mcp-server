@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
+import { handleLogs } from './observability.js';
 
 /**
  * Seed data, shaped like real API responses. IDs have their real formats and lengths, so that
@@ -18,6 +19,8 @@ export const SEED = {
   // Real certificate IDs are 64-character hex digests.
   certificateId: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   domainName: 'www.example.com',
+  subscriptionId: '1234567',
+  sshKeyId: 12345,
   primaryRoute: 'https://main-bvxea6i-abcdefghij234.eu-5.platformsh.site/',
   activityLog: 'Building application "app"\nDeploying\n',
 } as const;
@@ -28,10 +31,28 @@ const API_TIME = '2026-11-01T10:00:00.000000+00:00';
 export interface ApiRequest {
   method: string;
   path: string;
+  /** The query string, with its leading "?". */
+  query: string;
   authorization?: string;
+  /** The parsed JSON body, if any. */
+  body?: unknown;
 }
 
+/** A response with a status other than 200. */
+class Reply {
+  constructor(
+    readonly status: number,
+    readonly body?: unknown
+  ) {}
+}
+
+/** Returns the response body (200), a Reply, or a falsy value (404). */
 type Handler = (match: RegExpMatchArray) => unknown;
+
+// Write endpoints answer 202 with the activities they start.
+const accepted = (): Reply =>
+  new Reply(202, { status: 'Accepted', code: 202, _embedded: { activities: [activity()] } });
+const noContent = (): Reply => new Reply(204);
 
 /**
  * An HTTP mock of the Upsun API and of the Auth server's JWKS. It signs ES256 tokens with a key
@@ -48,7 +69,7 @@ export class MockApi {
     const { publicKey, privateKey } = await generateKeyPair('ES256');
     this.privateKey = privateKey;
     this.jwk = { ...(await exportJWK(publicKey)), kid: 'mock-key', alg: 'ES256', use: 'sig' };
-    this.server = createServer((req, res) => this.handle(req, res));
+    this.server = createServer((req, res) => void this.handle(req, res));
     await new Promise<void>((resolve, reject) => {
       this.server!.once('error', reject).listen(0, '127.0.0.1', resolve);
     });
@@ -111,16 +132,99 @@ export class MockApi {
       ],
       ['GET', new RegExp(`^${p}/domains$`), () => [domain()]],
       ['GET', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && domain()],
+
+      // Write endpoints.
+      ['POST', /^\/organizations$/, () => new Reply(201, organization())],
+      ['DELETE', /^\/organizations\/([^/]+)$/, m => m[1] === SEED.organizationId && noContent()],
+      [
+        'POST',
+        /^\/organizations\/([^/]+)\/subscriptions$/,
+        m => m[1] === SEED.organizationId && new Reply(201, subscription('provisioning')),
+      ],
+      [
+        'GET',
+        /^\/organizations\/([^/]+)\/subscriptions\/([^/]+)$/,
+        m => m[2] === SEED.subscriptionId && subscription('active'),
+      ],
+      [
+        'DELETE',
+        /^\/organizations\/([^/]+)\/subscriptions\/([^/]+)$/,
+        m => m[2] === SEED.subscriptionId && noContent(),
+      ],
+      ...['activate', 'merge', 'pause', 'redeploy', 'resume', 'backup'].map(
+        action => ['POST', new RegExp(`^${e}/${action}$`), accepted] as [string, RegExp, Handler]
+      ),
+      ['DELETE', new RegExp(`^${e}$`), accepted],
+      ['DELETE', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && accepted()],
+      [
+        'POST',
+        new RegExp(`^${e}/backups/([^/]+)/restore$`),
+        m => m[3] === SEED.backupId && accepted(),
+      ],
+      ['POST', new RegExp(`^${p}/certificates$`), accepted],
+      [
+        'DELETE',
+        new RegExp(`^${p}/certificates/([^/]+)$`),
+        m => m[2] === SEED.certificateId && accepted(),
+      ],
+      ['POST', new RegExp(`^${p}/domains$`), accepted],
+      ['PATCH', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && accepted()],
+      ['DELETE', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && accepted()],
+      [
+        'POST',
+        new RegExp(`^${p}/activities/([^/]+)/cancel$`),
+        m => m[2] === SEED.activityId && accepted(),
+      ],
+      [
+        'POST',
+        /^\/users\/([^/]+)\/ssh-keys$/,
+        m => m[1] === SEED.userId && new Reply(201, sshKey()),
+      ],
+      [
+        'DELETE',
+        /^\/users\/([^/]+)\/ssh-keys\/([^/]+)$/,
+        m => m[1] === SEED.userId && m[2] === String(SEED.sshKeyId) && noContent(),
+      ],
     ];
   }
 
-  private handle(req: IncomingMessage, res: ServerResponse): void {
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = new URL(req.url ?? '/', this.url).pathname;
     const method = req.method ?? 'GET';
-    this.requests.push({ method, path, authorization: req.headers.authorization });
+    let raw = '';
+    for await (const chunk of req) {
+      raw += chunk;
+    }
+    this.requests.push({
+      method,
+      path,
+      query: new URL(req.url ?? '/', this.url).search,
+      authorization: req.headers.authorization,
+      body: raw ? JSON.parse(raw) : undefined,
+    });
 
     if (path !== '/.well-known/jwks.json' && !req.headers.authorization?.startsWith('Bearer ')) {
       return send(res, 401, { error: 'invalid_token' });
+    }
+
+    const logs = path.match(
+      new RegExp(
+        `^/projects/(${SEED.projectId})/environments/(${SEED.environmentName})/observability/logs/(overview|query)$`
+      )
+    );
+    if (method === 'GET' && logs) {
+      const params = new URL(req.url ?? '/', this.url).searchParams;
+      const { status, body } = handleLogs(
+        logs[3] as 'overview' | 'query',
+        params,
+        logs[1],
+        logs[2]
+      );
+      res.writeHead(status, {
+        'content-type': status === 200 ? 'application/json' : 'application/problem+json',
+      });
+      res.end(JSON.stringify(body));
+      return;
     }
 
     // The log endpoint streams JSON lines and ends with a seal record.
@@ -138,7 +242,10 @@ export class MockApi {
       const match = path.match(pattern);
       if (method === routeMethod && match) {
         const body = handler(match);
-        return body ? send(res, 200, body) : notFound(res);
+        if (!body) {
+          return notFound(res);
+        }
+        return body instanceof Reply ? send(res, body.status, body.body) : send(res, 200, body);
       }
     }
     notFound(res);
@@ -146,6 +253,10 @@ export class MockApi {
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
+  if (body === undefined) {
+    res.writeHead(status).end();
+    return;
+  }
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
 }
@@ -204,6 +315,32 @@ function orgProject(): object {
   };
 }
 
+function subscription(status: string): object {
+  return {
+    id: SEED.subscriptionId,
+    status,
+    owner: SEED.userId,
+    vendor: 'upsun',
+    plan: 'upsun/flexible',
+    project_id: status === 'active' ? SEED.projectId : null,
+    project_title: 'New project',
+    project_region: 'eu-5.platform.sh',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function sshKey(): object {
+  return {
+    key_id: SEED.sshKeyId,
+    uid: SEED.userId,
+    fingerprint: 'SHA256:mock',
+    title: 'mock-key',
+    value: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMock mock@example.com',
+    changed: API_TIME,
+  };
+}
+
 function project(): object {
   return {
     id: SEED.projectId,
@@ -212,6 +349,17 @@ function project(): object {
     organization: SEED.organizationId,
     owner: SEED.userId,
     default_branch: SEED.environmentName,
+    subscription: {
+      license_uri: `https://api.upsun.com/v1/licenses/${SEED.subscriptionId}`,
+      plan: 'upsun/flexible',
+      environments: 3,
+      storage: 5120,
+      included_users: 1,
+      subscription_management_uri: '',
+      restricted: false,
+      suspended: false,
+      user_licenses: 1,
+    },
     status: { code: 'provisioned', message: 'ok' },
     created_at: API_TIME,
     updated_at: API_TIME,

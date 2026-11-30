@@ -1,31 +1,14 @@
 import { generateKeyPair, SignJWT } from 'jose';
-import { McpSession } from './helpers/mcp.js';
-import { MockApi, SEED } from './helpers/mockApi.js';
-import { ServerProcess } from './helpers/server.js';
+import { useHarness } from './helpers/harness.js';
+import { SEED } from './helpers/mockApi.js';
 
-const api = new MockApi();
-let server: ServerProcess;
-let session: McpSession;
-let token: string;
-
-beforeAll(async () => {
-  await api.start();
-  server = await ServerProcess.start(api.url);
-  token = await api.sign(server.mcpUrl);
-  session = await McpSession.open(server.mcpUrl, token);
-});
-
-afterAll(async () => {
-  await session?.close();
-  await server?.stop();
-  await api.stop();
-});
+const h = useHarness();
 
 const env = { project_id: SEED.projectId, environment_name: SEED.environmentName };
 const json = (text: string): unknown => JSON.parse(text);
 
 function postInitialize(authorization?: string): Promise<globalThis.Response> {
-  return fetch(server.mcpUrl, {
+  return fetch(h.server.mcpUrl, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -47,12 +30,12 @@ function postInitialize(authorization?: string): Promise<globalThis.Response> {
 
 describe('bearer token verification (AI-231)', () => {
   it('accepts a token signed by the JWKS key and forwards it to the API', async () => {
-    expect((await postInitialize(`Bearer ${token}`)).status).toBe(200);
-    await session.callText('info-project', { project_id: SEED.projectId });
-    expect(api.requests).toContainEqual(
+    expect((await postInitialize(`Bearer ${h.token}`)).status).toBe(200);
+    await h.session.callText('info-project', { project_id: SEED.projectId });
+    expect(h.api.requests).toContainEqual(
       expect.objectContaining({
         path: `/projects/${SEED.projectId}`,
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${h.token}`,
       })
     );
   });
@@ -65,12 +48,12 @@ describe('bearer token verification (AI-231)', () => {
     ['a token that is not a JWT', async () => 'not-a-jwt'],
     [
       'an unsigned token (alg none)',
-      async () => `${b64({ alg: 'none', typ: 'JWT' })}.${token.split('.')[1]}.`,
+      async () => `${b64({ alg: 'none', typ: 'JWT' })}.${h.token.split('.')[1]}.`,
     ],
     [
       'a tampered signature',
       async () => {
-        const [header, payload, signature] = token.split('.');
+        const [header, payload, signature] = h.token.split('.');
         return `${header}.${payload}.${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
       },
     ],
@@ -78,14 +61,14 @@ describe('bearer token verification (AI-231)', () => {
       'a key that is not in the JWKS',
       async () => {
         const { privateKey } = await generateKeyPair('ES256');
-        return new SignJWT({ iss: api.issuer, aud: server.mcpUrl, exp: now() + 300 })
+        return new SignJWT({ iss: h.api.issuer, aud: h.server.mcpUrl, exp: now() + 300 })
           .setProtectedHeader({ alg: 'ES256', kid: 'mock-key' })
           .sign(privateKey);
       },
     ],
-    ['another issuer', () => api.sign(server.mcpUrl, { iss: 'https://auth.invalid' })],
-    ['another audience', () => api.sign('https://other.invalid/mcp')],
-    ['an expired token', () => api.sign(server.mcpUrl, { iat: now() - 600, exp: now() - 300 })],
+    ['another issuer', () => h.api.sign(h.server.mcpUrl, { iss: 'https://auth.invalid' })],
+    ['another audience', () => h.api.sign('https://other.invalid/mcp')],
+    ['an expired token', () => h.api.sign(h.server.mcpUrl, { iat: now() - 600, exp: now() - 300 })],
   ];
 
   it.each(badTokens)('refuses %s with 401 and the resource metadata URL', async (_, make) => {
@@ -93,7 +76,7 @@ describe('bearer token verification (AI-231)', () => {
     const response = await postInitialize(bad === undefined ? undefined : `Bearer ${bad}`);
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain(
-      `resource_metadata="${server.url}/.well-known/oauth-protected-resource"`
+      `resource_metadata="${h.server.url}/.well-known/oauth-protected-resource"`
     );
   });
 });
@@ -163,31 +146,31 @@ const CASES: ToolCase[] = [
   },
 ];
 
-// The Observability API is not mocked yet.
-const NOT_MOCKED = ['get-environment-log-overview', 'query-environment-log'];
+// Covered in logs.int.ts.
+const LOG_TOOLS = ['get-environment-log-overview', 'query-environment-log'];
 
 describe('read tools against the mock API', () => {
   it.each(CASES.map(c => [c.name ?? c.tool, c] as const))('%s', async (_, c) => {
-    const text = await session.callText(c.tool, c.args);
+    const text = await h.session.callText(c.tool, c.args);
     c.check?.(text);
   });
 
   it('every read tool of tools/list has a case', async () => {
-    const covered = new Set([...CASES.map(c => c.tool), ...NOT_MOCKED]);
-    const missing = (await session.toolNames()).filter(name => !covered.has(name));
+    const covered = new Set([...CASES.map(c => c.tool), ...LOG_TOOLS]);
+    const missing = (await h.session.toolNames()).filter(name => !covered.has(name));
     expect(missing).toEqual([]);
   });
 });
 
 describe('errors', () => {
   it('an unknown project gives a tool error with the API 404', async () => {
-    expect(await session.callError('info-project', { project_id: 'aaaaaaaaaaaaa' })).toContain(
+    expect(await h.session.callError('info-project', { project_id: 'aaaaaaaaaaaaa' })).toContain(
       '404'
     );
   });
 
   it('an unknown route_id gives a tool error that points to list-route', async () => {
-    const text = await session.callError('get-route', {
+    const text = await h.session.callError('get-route', {
       ...env,
       route_id: 'https://no-such-route.invalid/',
     });
