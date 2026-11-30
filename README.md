@@ -869,7 +869,8 @@ The integration tests (`upsun-mcp/test/integration/`) start `build/index.js`
 with `API_URL` and `OAUTH_URL` pointing at a mock in
 `test/integration/helpers/mockApi.ts`. The mock serves a JWKS and signs ES256
 tokens, so the server verifies them as in production. It also mocks the write
-endpoints and the Observability logs API. They run in CI on every
+endpoints, the Observability logs API, and the `api_token` grant for the
+`upsun-api-token` header. They run in CI on every
 pull request. Set `MCP_INTEGRATION_LOG_LEVEL=DEBUG` to print the server's logs.
 
 ### Debugging

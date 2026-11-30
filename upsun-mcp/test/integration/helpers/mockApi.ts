@@ -19,6 +19,8 @@ export const SEED = {
   // Real certificate IDs are 64-character hex digests.
   certificateId: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   domainName: 'www.example.com',
+  // The only API token that the token endpoint accepts.
+  apiToken: 'mock-api-token-0123456789abcdef',
   subscriptionId: '1234567',
   sshKeyId: 12345,
   primaryRoute: 'https://main-bvxea6i-abcdefghij234.eu-5.platformsh.site/',
@@ -64,6 +66,9 @@ const noContent = (): Reply => new Reply(204);
  */
 export class MockApi {
   readonly requests: ApiRequest[] = [];
+  /** Access tokens issued by the api_token grant, in order. */
+  readonly issuedTokens: string[] = [];
+  private readonly revokedTokens = new Set<string>();
   private server?: Server;
   private privateKey?: CryptoKey;
   private jwk?: JWK;
@@ -192,6 +197,39 @@ export class MockApi {
     ];
   }
 
+  /** Makes the API refuse an issued access token, as if it expired or was revoked. */
+  revoke(token: string): void {
+    this.revokedTokens.add(token);
+  }
+
+  /**
+   * The Auth token endpoint, for the api_token grant only. Like Upsun Auth, it needs the
+   * `platform-api-user` client in Basic auth, and answers 401 to an unknown API token.
+   * It issues no refresh token.
+   */
+  private token(res: ServerResponse, form: URLSearchParams, authorization?: string): void {
+    if (authorization !== `Basic ${btoa('platform-api-user:')}`) {
+      return send(res, 401, { error: 'invalid_client' });
+    }
+    if (form.get('grant_type') !== 'api_token') {
+      return send(res, 400, { error: 'unsupported_grant_type' });
+    }
+    if (form.get('api_token') !== SEED.apiToken) {
+      return send(res, 401, {
+        error: 'request_unauthorized',
+        error_description: 'The request could not be authorized.',
+      });
+    }
+    const accessToken = `api-access-token-${this.issuedTokens.length + 1}`;
+    this.issuedTokens.push(accessToken);
+    send(res, 200, {
+      access_token: accessToken,
+      token_type: 'bearer',
+      expires_in: 900,
+      scope: '',
+    });
+  }
+
   /**
    * Validates the restore input like the project API: unknown keys get 400, and a null
    * environment_name or branch_from gets 500 (the server runs its branch name validator on None).
@@ -238,10 +276,19 @@ export class MockApi {
       path,
       query: new URL(req.url ?? '/', this.url).search,
       authorization: req.headers.authorization,
-      body: raw ? JSON.parse(raw) : undefined,
+      body: !raw
+        ? undefined
+        : req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
+          ? Object.fromEntries(new URLSearchParams(raw))
+          : JSON.parse(raw),
     });
 
-    if (path !== '/.well-known/jwks.json' && !req.headers.authorization?.startsWith('Bearer ')) {
+    if (method === 'POST' && path === '/oauth2/token') {
+      return this.token(res, new URLSearchParams(raw), req.headers.authorization);
+    }
+
+    const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+    if (path !== '/.well-known/jwks.json' && (!bearer || this.revokedTokens.has(bearer))) {
       return send(res, 401, { error: 'invalid_token' });
     }
 

@@ -4,18 +4,18 @@ import {
   type CallToolResult,
 } from '@modelcontextprotocol/client';
 
-/** An MCP client session over Streamable HTTP, with a bearer token. */
+/** An MCP client session over Streamable HTTP, with a bearer token or other auth headers. */
 export class McpSession {
   private constructor(private readonly client: Client) {}
 
   static async open(
     mcpUrl: string,
-    token: string,
+    token: string | undefined,
     headers: Record<string, string> = {}
   ): Promise<McpSession> {
     const client = new Client({ name: 'upsun-mcp-integration', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
-      requestInit: { headers: { ...headers, Authorization: `Bearer ${token}` } },
+      requestInit: { headers: { ...headers, ...(token && { Authorization: `Bearer ${token}` }) } },
     });
     await client.connect(transport);
     return new McpSession(client);
