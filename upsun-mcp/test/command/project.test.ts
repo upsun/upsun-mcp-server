@@ -168,7 +168,7 @@ describe('Project Command Module', () => {
       const result = await toolCallbacks['delete-project']({ project_id: 'test-project-13' });
       expect(mockClient.projects.delete).toHaveBeenCalledWith('test-project-13');
       expect(result).toEqual({
-        content: [{ type: 'text', text: 'Project test-project-13 deleted' }],
+        content: [{ type: 'text', text: 'Project test-project-13 is being deleted' }],
       });
     });
 

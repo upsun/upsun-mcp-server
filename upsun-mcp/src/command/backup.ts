@@ -214,13 +214,15 @@ export function registerBackup(adapter: McpAdapter): void {
           log.debug(
             `Restore Backup ${backup_id} of Environment ${environment_name} to ${target_environment_name ?? environment_name} in Project ${project_id}`
           );
-          // BackupsTask.restore() types `init` with an enum that lacks "backup" and "parent".
+          // BackupsTask.restore() sends a null environment_name, and types `init` with an enum
+          // that lacks "backup" and "parent".
           const result = await new EnvironmentBackupsApi(adapter.client.apiConfig).restoreBackup({
             projectId: project_id,
             environmentId: environment_name,
             backupId: backup_id,
             environmentRestoreInput: {
-              environmentName: target_environment_name ?? null,
+              // Omitted, not null: the API answers 500 to a null environment_name.
+              environmentName: target_environment_name,
               restoreCode: !no_code,
               restoreResources: !no_resources,
               resources: { init: resources_init },

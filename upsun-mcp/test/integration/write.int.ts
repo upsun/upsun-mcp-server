@@ -41,7 +41,7 @@ const CASES: WriteCase[] = [
       {
         method: 'POST',
         path: `${e}/backups/${SEED.backupId}/restore`,
-        body: { environment_name: null, restore_code: false, restore_resources: true },
+        body: { restore_code: false, restore_resources: true },
       },
     ],
   },

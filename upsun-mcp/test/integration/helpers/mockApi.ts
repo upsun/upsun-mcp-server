@@ -49,9 +49,13 @@ class Reply {
 /** Returns the response body (200), a Reply, or a falsy value (404). */
 type Handler = (match: RegExpMatchArray) => unknown;
 
-// Write endpoints answer 202 with the activities they start.
-const accepted = (): Reply =>
-  new Reply(202, { status: 'Accepted', code: 202, _embedded: { activities: [activity()] } });
+// The project API's generic views: actions and updates answer 200 "OK", creations 201
+// "created", deletions 200 "deleted", with the activities they start.
+const activities = (status: string, code: number): Reply =>
+  new Reply(code, { status, code, _embedded: { activities: [activity()] } });
+const accepted = (): Reply => activities('OK', 200);
+const created = (): Reply => activities('created', 201);
+const deleted = (): Reply => activities('deleted', 200);
 const noContent = (): Reply => new Reply(204);
 
 /**
@@ -154,22 +158,22 @@ export class MockApi {
       ...['activate', 'merge', 'pause', 'redeploy', 'resume', 'backup'].map(
         action => ['POST', new RegExp(`^${e}/${action}$`), accepted] as [string, RegExp, Handler]
       ),
-      ['DELETE', new RegExp(`^${e}$`), accepted],
-      ['DELETE', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && accepted()],
+      ['DELETE', new RegExp(`^${e}$`), deleted],
+      ['DELETE', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && deleted()],
       [
         'POST',
         new RegExp(`^${e}/backups/([^/]+)/restore$`),
-        m => m[3] === SEED.backupId && accepted(),
+        m => m[3] === SEED.backupId && this.restore(),
       ],
-      ['POST', new RegExp(`^${p}/certificates$`), accepted],
+      ['POST', new RegExp(`^${p}/certificates$`), created],
       [
         'DELETE',
         new RegExp(`^${p}/certificates/([^/]+)$`),
-        m => m[2] === SEED.certificateId && accepted(),
+        m => m[2] === SEED.certificateId && deleted(),
       ],
-      ['POST', new RegExp(`^${p}/domains$`), accepted],
+      ['POST', new RegExp(`^${p}/domains$`), created],
       ['PATCH', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && accepted()],
-      ['DELETE', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && accepted()],
+      ['DELETE', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && deleted()],
       [
         'POST',
         new RegExp(`^${p}/activities/([^/]+)/cancel$`),
@@ -186,6 +190,40 @@ export class MockApi {
         m => m[1] === SEED.userId && m[2] === String(SEED.sshKeyId) && noContent(),
       ],
     ];
+  }
+
+  /**
+   * Validates the restore input like the project API: unknown keys get 400, and a null
+   * environment_name or branch_from gets 500 (the server runs its branch name validator on None).
+   */
+  private restore(): Reply {
+    const body = (this.requests.at(-1)?.body ?? {}) as Record<string, unknown>;
+    const known = [
+      'environment_name',
+      'branch_from',
+      'restore_code',
+      'restore_resources',
+      'resources',
+    ];
+    const unknown = Object.keys(body).find(key => !known.includes(key));
+    if (unknown) {
+      return new Reply(400, {
+        status: 'error',
+        code: 400,
+        title: 'Bad Request',
+        message: 'Unrecognized keys in mapping',
+        detail: { error: `Unknown key "${unknown}"` },
+      });
+    }
+    if (body.environment_name === null || body.branch_from === null) {
+      return new Reply(500, {
+        status: 'error',
+        code: 500,
+        title: 'Internal Server Error',
+        message: 'TypeError',
+      });
+    }
+    return accepted();
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -350,7 +388,7 @@ function project(): object {
     owner: SEED.userId,
     default_branch: SEED.environmentName,
     subscription: {
-      license_uri: `https://api.upsun.com/v1/licenses/${SEED.subscriptionId}`,
+      license_uri: `https://accounts.example.com/api/v1/licenses/${SEED.subscriptionId}`,
       plan: 'upsun/flexible',
       environments: 3,
       storage: 5120,

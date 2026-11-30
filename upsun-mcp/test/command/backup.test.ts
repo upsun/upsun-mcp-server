@@ -514,7 +514,6 @@ describe('Backup Command Module', () => {
         url: `https://api.example.test/projects/abcdefghij234/environments/main/backups/${realBackupId}/restore`,
         method: 'POST',
         body: {
-          environment_name: null,
           restore_code: true,
           restore_resources: true,
           resources: { init: 'backup' },
