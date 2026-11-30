@@ -898,7 +898,7 @@ machine; the access token comes from the Upsun CLI and is never printed.
 | `staging` (default) | `https://mcp.upsun.plat.farm` | `upsunstg auth:token` | `upsun config:install https://assets.upsun.com/cli/config-stg.yaml` |
 | `production` | `https://mcp.upsun.com` | `upsun auth:token` | [Upsun CLI](https://github.com/upsun/cli#install) |
 
-The suite reads a fixture project: a deployed environment with at least one complete activity. Backups,
+The suite reads a fixture project: a deployed environment with at least one complete push activity. Backups,
 certificates and domains are optional; the cases that need them are skipped, with the reason, when the project has
 none. Staging accounts are reset every week, so create the staging fixture again when it is gone:
 

@@ -1,13 +1,12 @@
 import { loadConfig } from './helpers/config.js';
-import { resolveFixture, type Fixture } from './helpers/fixture.js';
+import { resolveFixture, type Fixture, type FixtureKey } from './helpers/fixture.js';
 import { McpSession } from './helpers/mcp.js';
 import { cliAccessToken } from './helpers/token.js';
 
 const config = loadConfig();
 const session = await McpSession.open(config.mcpUrl, cliAccessToken(config.cli));
-const fixture = await resolveFixture(session, config);
-
 afterAll(() => session.close());
+const fixture = await resolveFixture(session, config);
 
 interface ToolCase {
   /** Test name; defaults to the tool name. */
@@ -15,7 +14,7 @@ interface ToolCase {
   tool: string;
   args: (f: Fixture) => Record<string, unknown>;
   /** A fixture value the case needs; the case is skipped, with its reason, when it is missing. */
-  needs?: 'backupId' | 'certificateId' | 'domainName';
+  needs?: FixtureKey;
   /** The case reads logs; MCP_E2E_SKIP_LOGS=1 skips it. */
   logs?: boolean;
   /** Checks on the tool text, after the call succeeded. */
@@ -38,8 +37,16 @@ const json = (text: string): unknown => JSON.parse(text);
  */
 const CASES: ToolCase[] = [
   { tool: 'list-organization', args: () => ({}) },
-  { tool: 'info-organization', args: f => ({ organization_id: f.organizationId }) },
-  { tool: 'list-project', args: f => ({ organization_id: f.organizationId }) },
+  {
+    tool: 'info-organization',
+    args: f => ({ organization_id: f.organizationId }),
+    needs: 'organizationId',
+  },
+  {
+    tool: 'list-project',
+    args: f => ({ organization_id: f.organizationId }),
+    needs: 'organizationId',
+  },
   { tool: 'info-project', args: f => ({ project_id: f.projectId }) },
 
   { tool: 'list-environment', args: f => ({ project_id: f.projectId }) },
@@ -67,11 +74,16 @@ const CASES: ToolCase[] = [
   },
 
   { tool: 'list-activity', args: f => ({ project_id: f.projectId }) },
-  { tool: 'get-activity', args: f => ({ project_id: f.projectId, activity_id: f.activityId }) },
+  {
+    tool: 'get-activity',
+    args: f => ({ project_id: f.projectId, activity_id: f.activityId }),
+    needs: 'activityId',
+  },
   {
     // AI-234: the log comes from the activity log stream.
     tool: 'get-activity-log',
     args: f => ({ project_id: f.projectId, activity_id: f.activityId }),
+    needs: 'activityId',
     check: text => expect(text.trim().length).toBeGreaterThan(0),
   },
 
