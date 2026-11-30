@@ -859,6 +859,47 @@ npm run test:watch
 npm run test:ci
 ```
 
+### End-to-end tests
+
+The end-to-end suite calls every read tool of a deployed server with real Upsun data. A person runs it on their
+machine; the access token comes from the Upsun CLI and is never printed.
+
+| Target | Server | Token from | Install the CLI |
+| --- | --- | --- | --- |
+| `staging` (default) | `https://mcp.upsun.plat.farm` | `upsunstg auth:token` | `upsun config:install https://assets.upsun.com/cli/config-stg.yaml` |
+| `production` | `https://mcp.upsun.com` | `upsun auth:token` | [Upsun CLI](https://github.com/upsun/cli#install) |
+
+The suite reads a fixture project: a deployed environment with at least one complete push activity. Backups,
+certificates and domains are optional; the cases that need them are skipped, with the reason, when the project has
+none. Staging accounts are reset every week, so create the staging fixture again when it is gone:
+
+```bash
+cd upsun-mcp
+upsunstg login
+# Organization name or ID, and a region from `upsunstg api:curl /regions`.
+MCP_E2E_ORGANIZATION=<org> MCP_E2E_REGION=<region> npm run test:e2e:setup
+```
+
+The last line of the output is the `export MCP_E2E_PROJECT=...` line to run. Then run the suite:
+
+```bash
+MCP_E2E_PROJECT=<project-id> npm run test:e2e
+MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
+```
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `MCP_E2E_PROJECT` | required | Fixture project ID |
+| `MCP_E2E_ENVIRONMENT` | `main` | Fixture environment |
+| `MCP_E2E_TARGET` | `staging` | `staging` or `production`: sets the defaults below |
+| `MCP_E2E_URL` | from the target | Server URL, without `/mcp` |
+| `MCP_E2E_AUTH_URL` | from the target | Expected authorization server |
+| `MCP_E2E_CLI` | from the target | CLI that prints the token |
+| `MCP_E2E_SKIP_LOGS` | unset | `1` skips the log tools, for regions without an observability pipeline |
+
+To cover a new read tool or a fixed bug, add a row to `CASES` in `test/e2e/tools.e2e.ts`. The suite fails while a
+tool of `tools/list` has no row.
+
 ### Debugging
 
 The server includes comprehensive logging. Set the log level:

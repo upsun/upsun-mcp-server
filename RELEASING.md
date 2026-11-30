@@ -76,6 +76,15 @@ maintenance window to be set.
    Check the OAuth metadata at `/.well-known/oauth-authorization-server`,
    then connect an MCP client and call the tools the release changed.
 
+   Run the end-to-end suite (see "End-to-end tests" in `README.md`) against
+   staging. A failure stops the release. `MCP_E2E_SKIP_LOGS=1` skips the log
+   tools; remove it if the region of the staging fixture has an observability
+   pipeline:
+
+   ```bash
+   (cd upsun-mcp && MCP_E2E_SKIP_LOGS=1 MCP_E2E_PROJECT=<staging-fixture> npm run test:e2e)
+   ```
+
 3. Deploy the tag to production without downtime:
 
    ```bash
@@ -83,7 +92,12 @@ maintenance window to be set.
    upsun environment:deploy -p <project-id> -e main --strategy=rolling
    ```
 
-   Repeat the checks on `https://mcp.upsun.com/`.
+   Repeat the checks on `https://mcp.upsun.com/`, and run the end-to-end
+   suite against production:
+
+   ```bash
+   (cd upsun-mcp && MCP_E2E_TARGET=production MCP_E2E_PROJECT=<production-fixture> npm run test:e2e)
+   ```
 
 4. Pause staging:
 

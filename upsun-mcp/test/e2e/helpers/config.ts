@@ -1,0 +1,57 @@
+const TARGETS = {
+  staging: {
+    serverUrl: 'https://mcp.upsun.plat.farm',
+    authUrl: 'https://auth.upsun.plat.farm',
+    cli: 'upsunstg',
+  },
+  production: {
+    serverUrl: 'https://mcp.upsun.com',
+    authUrl: 'https://auth.upsun.com',
+    cli: 'upsun',
+  },
+} as const;
+
+type TargetName = keyof typeof TARGETS;
+
+export interface E2eConfig {
+  target: TargetName;
+  serverUrl: string;
+  mcpUrl: string;
+  authUrl: string;
+  cli: string;
+  projectId: string;
+  environmentName: string;
+  /** Regions without an observability pipeline answer 404 to the log tools. */
+  skipLogs: boolean;
+}
+
+function required(name: string, hint: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is not set. ${hint}`);
+  }
+  return value;
+}
+
+export function loadConfig(): E2eConfig {
+  const target = (process.env.MCP_E2E_TARGET ?? 'staging') as TargetName;
+  if (!(target in TARGETS)) {
+    throw new Error(`MCP_E2E_TARGET must be one of: ${Object.keys(TARGETS).join(', ')}`);
+  }
+  const defaults = TARGETS[target];
+  const serverUrl = (process.env.MCP_E2E_URL ?? defaults.serverUrl).replace(/\/+$/, '');
+
+  return {
+    target,
+    serverUrl,
+    mcpUrl: `${serverUrl}/mcp`,
+    authUrl: process.env.MCP_E2E_AUTH_URL ?? defaults.authUrl,
+    cli: process.env.MCP_E2E_CLI ?? defaults.cli,
+    projectId: required(
+      'MCP_E2E_PROJECT',
+      'Set it to a fixture project ID; `npm run test:e2e:setup` creates one on staging.'
+    ),
+    environmentName: process.env.MCP_E2E_ENVIRONMENT ?? 'main',
+    skipLogs: process.env.MCP_E2E_SKIP_LOGS === '1',
+  };
+}
