@@ -125,6 +125,18 @@ describe('Profiling Command Module', () => {
       expect(schema.safeParse({ ...env, start_date: '2026-12-01' }).success).toBe(false);
       expect(schema.safeParse({ ...env, start_date: '2026-12-01T00:00:00Z' }).success).toBe(true);
     });
+
+    it('accepts a date-time with a UTC offset and sends it in UTC', async () => {
+      tools.respondWith(profilesBody);
+      const input = tools.configs['list-environment-profiles'].inputSchema.parse({
+        ...env,
+        start_date: '2026-12-01T09:00:00+01:00',
+      });
+
+      await tools.callbacks['list-environment-profiles'](input);
+
+      expect(tools.requestedUrl().searchParams.get('start_date')).toBe('2026-12-01T08:00:00.000Z');
+    });
   });
 
   describe('get-environment-profile-recommendations', () => {

@@ -31,15 +31,28 @@ export function enumList<T extends EnumLike>(
   return z.array(z.enum(values)).min(1).optional().describe(description);
 }
 
-/** The optional `<name>_mode` of a list filter, typed with the `*ModeEnum` of the SDK method. */
+/**
+ * The optional `<name>_mode` of a list filter. All tools take the strings "1" and "-1", and this
+ * converts them to the `*ModeEnum` value of the SDK method, which is a number on some methods.
+ */
 export function filterMode<T extends EnumLike>(
   values: T,
   name: string
-): z.ZodOptional<z.ZodEnum<T>> {
+): z.ZodOptional<
+  z.ZodPipe<z.ZodEnum<{ '1': '1'; '-1': '-1' }>, z.ZodTransform<T[keyof T], '1' | '-1'>>
+> {
+  const sdkValue = (mode: '1' | '-1'): T[keyof T] => {
+    const value = Object.values(values).find(v => String(v) === mode);
+    if (value === undefined) {
+      throw new Error(`The SDK mode enum of ${name} has no value ${mode}.`);
+    }
+    return value as T[keyof T];
+  };
   return z
-    .enum(values)
+    .enum(['1', '-1'])
+    .transform(sdkValue)
     .optional()
-    .describe(`With ${name}: 1 includes only the listed values, -1 excludes them.`);
+    .describe(`With ${name}: "1" includes only the listed values, "-1" excludes them.`);
 }
 
 const NOT_SDK_PARAMS = new Set(['project_id', 'environment_name', 'full', 'view', 'kind']);

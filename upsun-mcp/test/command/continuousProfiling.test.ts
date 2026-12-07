@@ -207,10 +207,17 @@ describe('Continuous Profiling Command Module', () => {
   it.each([
     ['get-continuous-profiling-filters', '/filter'],
     ['get-continuous-profiling-timeline', ''],
-  ])('%s sends the app, the profile type and the numeric filter modes', async (tool, suffix) => {
+  ])('%s sends the app, the profile type and the filter modes', async (tool, suffix) => {
     tools.respondWith({});
+    const input = tools.configs[tool].inputSchema.parse({
+      ...appArgs,
+      runtime_version: ['8.4'],
+      runtime_version_mode: '-1',
+    });
 
-    await tools.callbacks[tool]({ ...appArgs, runtime_version: ['8.4'], runtime_version_mode: -1 });
+    // The tool takes the same "1"/"-1" strings as the other tools; the SDK enum is numeric.
+    expect(input.runtime_version_mode).toBe(-1);
+    await tools.callbacks[tool](input);
 
     const url = tools.requestedUrl();
     expect(url.pathname).toBe(

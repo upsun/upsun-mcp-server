@@ -53,11 +53,13 @@ const listProfilesSchema = z.object({
   sort_by: z.enum(BlackfireProfilesListSortByEnum).optional().describe('Sort field.'),
   sort_order: z.enum(BlackfireProfilesListSortOrderEnum).optional().describe('"asc" or "desc".'),
   start_date: z.iso
-    .datetime()
+    .datetime({ offset: true })
     .optional()
-    .describe('Profiles made at or after this ISO 8601 date-time.'),
+    .describe(
+      'Profiles made at or after this ISO 8601 date-time, for example 2026-12-01T09:00:00+01:00.'
+    ),
   end_date: z.iso
-    .datetime()
+    .datetime({ offset: true })
     .optional()
     .describe('Profiles made at or before this ISO 8601 date-time.'),
   status_code: z.enum(BlackfireProfilesListStatusCodeEnum).optional().describe('Profile status.'),
