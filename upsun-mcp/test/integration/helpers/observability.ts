@@ -1,6 +1,6 @@
 /**
- * A mock of the Observability logs API (`.../observability/logs/{overview,query}`), modeled on
- * the server's behavior rather than on the OpenAPI spec where they differ:
+ * A mock of the Observability API. The logs mock (`.../observability/logs/{overview,query}`) is
+ * modeled on the server's behavior rather than on the OpenAPI spec where they differ:
  * - the sort parameter is `order_by`; `order`, which the spec and the SDK send, is ignored;
  * - `log_kinds` has no default: all kinds are returned;
  * - a list sent without its `_mode` is included (mode "1").
@@ -190,4 +190,127 @@ export function handleLogs(
       _links: {},
     },
   };
+}
+
+export const PROFILE_UUID = '0b8e7d2c-5f4a-4c3b-9a1e-6d2f8c7b4a10';
+export const BLACKFIRE_TRANSACTION = 'App\\Controller\\HomeController::index';
+export const CONPROF_APP = 'app';
+const GRAPH_URL = `https://blackfire.io/profiles/${PROFILE_UUID}/graph`;
+
+const frame = (name: string, filename: string | null, line: number | null): string =>
+  JSON.stringify({ filename, name, line });
+
+interface ReadResult {
+  contentType: string;
+  body: string;
+}
+
+const ok = (body: unknown): ReadResult => ({
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+});
+
+/**
+ * Answers the GET routes of the Observability API that the read tools call, other than the logs,
+ * for one project and environment. Returns undefined for any other path.
+ */
+export function handleObservabilityRead(
+  route: string,
+  params: URLSearchParams
+): ReadResult | undefined {
+  const link = (path: string): object => ({ href: `/observability/${path}` });
+  switch (route) {
+    case '/observability':
+      return ok({
+        project_id: 'abcdefghij234',
+        environment_id: 'main',
+        environment_type: 'production',
+        vendor: 'upsun',
+        retention: { logs: 7 },
+        data_retention: { logs: { default_config: { period: 7 } } },
+        _links: {
+          self: link(''),
+          resources_by_service: { app: link('resources/service/app') },
+          resources_overview: link('resources/overview'),
+          blackfire_server_global: link('server'),
+          blackfire_server_transactions_breakdown: link('server/transactions-break-down'),
+          http_metrics_timeline_urls: link('http/breakdown/urls'),
+          conprof_applications: { href: '/continuous-profiling' },
+        },
+      });
+    case '/observability/http/breakdown/urls':
+    case '/observability/http/breakdown/ips':
+    case '/observability/http/breakdown/user-agents':
+    case '/observability/resources/overview':
+    case '/observability/resources/summary':
+    case '/observability/resources/service/app':
+    case '/observability/server/caches':
+    case '/observability/server/top-spans':
+      return ok({ data: [], _links: { self: link('') } });
+    case '/observability/server':
+      // The API requires keys.
+      return params.getAll('keys[]').length ? ok({ data: [] }) : undefined;
+    case '/observability/server/transactions-break-down':
+      return ok({
+        transactions: {
+          data: [{ transaction: BLACKFIRE_TRANSACTION, impact: 0.42, _links: link('profiles') }],
+        },
+      });
+    case '/observability/profiles':
+      return ok({
+        page: 1,
+        pages: 1,
+        total: 1,
+        profiles: [
+          {
+            uuid: PROFILE_UUID,
+            agent: { env_uuid: '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f' },
+            _links: { graph_url: { href: GRAPH_URL, type: 'text/html' } },
+          },
+        ],
+      });
+    case '/observability/profiles/recommendations':
+      return ok({
+        recommendations: [{ title: 'Enable OPcache', profile_uuid: PROFILE_UUID, _links: {} }],
+      });
+    case `/observability/profiles/${PROFILE_UUID}/profile`:
+    case `/observability/profiles/${PROFILE_UUID}/graph`:
+    case `/observability/profiles/${PROFILE_UUID}/timeline`:
+    case `/observability/profiles/${PROFILE_UUID}/subprofiles`:
+      return ok({ uuid: PROFILE_UUID, _links: {} });
+    case '/continuous-profiling':
+      return ok({ applications: { [CONPROF_APP]: { profile_types: { cpu: {} } } } });
+    case `/continuous-profiling/app/${CONPROF_APP}`:
+    case `/continuous-profiling/app/${CONPROF_APP}/filter`:
+      return ok({ data: [] });
+    case `/continuous-profiling/app/${CONPROF_APP}/merge`:
+      if (params.get('out') === 'dot') {
+        return { contentType: 'text/vnd.graphviz', body: 'digraph "cpu" { N1 -> N2 }' };
+      }
+      return ok({
+        version: 1,
+        flamebearer: {
+          names: [
+            frame('total', null, null),
+            frame('App\\Kernel::handle', '/app/src/Kernel.php', 42),
+          ],
+          levels: [
+            [0, 100, 10, 0],
+            [0, 90, 90, 1],
+          ],
+          numTicks: 100,
+          maxSelf: 90,
+        },
+        metadata: {
+          format: 'single',
+          spyName: 'phpspy',
+          sampleRate: 100,
+          units: 'nanoseconds',
+          name: 'cpu',
+        },
+        _profile_type: 'cpu',
+        _sample_unit: 'nanoseconds',
+      });
+  }
+  return undefined;
 }

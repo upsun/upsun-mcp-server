@@ -1,0 +1,167 @@
+import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
+import { registerProfiling } from '../../src/command/profiling';
+import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
+import { parsedText, registerTools, ToolRegistry } from '../helpers/tool-registry.js';
+
+jest.mock('../../src/core/logger', () => ({
+  createLogger: jest.fn(() => ({
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  })),
+}));
+
+const env = { project_id: 'abcdefghijklm', environment_name: 'main' };
+const PROFILE_UUID = '3f8a2c1d-0b4e-4f5a-9c6d-7e8f9a0b1c2d';
+const GRAPH_URL = `https://blackfire.io/profiles/${PROFILE_UUID}/graph`;
+
+const profilesBody = {
+  page: 1,
+  pages: 3,
+  total: 25,
+  profiles: [
+    {
+      uuid: PROFILE_UUID,
+      agent: { env_uuid: 'e1b2c3d4-0000-4000-8000-000000000001' },
+      _links: { graph_url: { href: GRAPH_URL, type: 'text/html' } },
+    },
+  ],
+  _links: { self: { href: '/profiles' } },
+};
+
+const recommendationsBody = {
+  recommendations: [
+    { title: 'Enable OPcache', profile_uuid: PROFILE_UUID, _links: { profile: { href: '/p' } } },
+  ],
+  _links: { self: { href: '/recommendations' } },
+};
+
+describe('Profiling Command Module', () => {
+  const originalEnv = process.env;
+  let tools: ToolRegistry;
+
+  beforeEach(() => {
+    setupTestEnvironment(jest, originalEnv);
+    tools = registerTools(registerProfiling);
+  });
+
+  afterEach(() => {
+    teardownTestEnvironment(originalEnv);
+    jest.restoreAllMocks();
+  });
+
+  it('registers the 3 tools as read-only tools', () => {
+    expect(Object.keys(tools.callbacks)).toEqual([
+      'list-environment-profiles',
+      'get-environment-profile-recommendations',
+      'get-environment-profile',
+    ]);
+    for (const config of Object.values(tools.configs)) {
+      expect(config.annotations).toEqual({ readOnlyHint: true });
+    }
+  });
+
+  describe('list-environment-profiles', () => {
+    it('adds blackfire_url to each profile and strips its _links', async () => {
+      tools.respondWith(profilesBody);
+
+      const result = parsedText(await tools.callbacks['list-environment-profiles'](env));
+
+      expect(result).toEqual({
+        page: 1,
+        pages: 3,
+        total: 25,
+        profiles: [
+          {
+            uuid: PROFILE_UUID,
+            agent: { env_uuid: 'e1b2c3d4-0000-4000-8000-000000000001' },
+            blackfire_url: GRAPH_URL,
+          },
+        ],
+        _links: profilesBody._links,
+      });
+    });
+
+    it('adds blackfire_url and keeps _links when full is true', async () => {
+      tools.respondWith(profilesBody);
+
+      const result = parsedText(
+        await tools.callbacks['list-environment-profiles']({ ...env, full: true })
+      );
+
+      expect(result.profiles[0]).toEqual({ ...profilesBody.profiles[0], blackfire_url: GRAPH_URL });
+    });
+
+    it('sends the dates as ISO strings and the select filters with and without a mode', async () => {
+      tools.respondWith(profilesBody);
+
+      await tools.callbacks['list-environment-profiles']({
+        ...env,
+        transaction: 'App\\Controller::index',
+        page: 2,
+        start_date: '2026-12-01T00:00:00Z',
+        end_date: '2026-12-02T12:30:00Z',
+        owner: ['alice'],
+        owner_mode: '-1',
+        languages: ['php'],
+      });
+
+      const url = tools.requestedUrl();
+      expect(url.pathname).toBe('/projects/abcdefghijklm/environments/main/observability/profiles');
+      expect(url.searchParams.get('transaction')).toBe('App\\Controller::index');
+      expect(url.searchParams.get('page')).toBe('2');
+      expect(url.searchParams.get('start_date')).toBe('2026-12-01T00:00:00.000Z');
+      expect(url.searchParams.get('end_date')).toBe('2026-12-02T12:30:00.000Z');
+      expect(url.searchParams.getAll('owner[values]')).toEqual(['alice']);
+      expect(url.searchParams.get('owner[mode]')).toBe('-1');
+      expect(url.searchParams.getAll('languages[values]')).toEqual(['php']);
+      expect(url.searchParams.has('languages[mode]')).toBe(false);
+    });
+
+    it('refuses a date that is not an ISO 8601 date-time', () => {
+      const schema = tools.configs['list-environment-profiles'].inputSchema;
+
+      expect(schema.safeParse({ ...env, start_date: '2026-12-01' }).success).toBe(false);
+      expect(schema.safeParse({ ...env, start_date: '2026-12-01T00:00:00Z' }).success).toBe(true);
+    });
+  });
+
+  describe('get-environment-profile-recommendations', () => {
+    it('keeps profile_uuid on each recommendation and strips its _links', async () => {
+      tools.respondWith(recommendationsBody);
+
+      const result = parsedText(
+        await tools.callbacks['get-environment-profile-recommendations']({
+          ...env,
+          transaction: 'App\\Controller::index',
+        })
+      );
+
+      expect(tools.requestedUrl().pathname).toBe(
+        '/projects/abcdefghijklm/environments/main/observability/profiles/recommendations'
+      );
+      expect(result.recommendations).toEqual([
+        { title: 'Enable OPcache', profile_uuid: PROFILE_UUID },
+      ]);
+    });
+  });
+
+  describe('get-environment-profile', () => {
+    it.each(['profile', 'graph', 'timeline', 'subprofiles'])(
+      'calls the %s view of the profile',
+      async view => {
+        tools.respondWith({ uuid: PROFILE_UUID, _links: { self: { href: '/p' } } });
+
+        const result = parsedText(
+          await tools.callbacks['get-environment-profile']({ ...env, uuid: PROFILE_UUID, view })
+        );
+
+        expect(tools.requestedUrl().pathname).toBe(
+          `/projects/abcdefghijklm/environments/main/observability/profiles/${PROFILE_UUID}/${view}`
+        );
+        expect(result).toEqual({ uuid: PROFILE_UUID });
+      }
+    );
+  });
+});

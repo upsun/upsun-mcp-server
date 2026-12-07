@@ -1,10 +1,13 @@
 import { generateKeyPair, SignJWT } from 'jose';
 import { useHarness } from './helpers/harness.js';
 import { SEED } from './helpers/mockApi.js';
+import { BLACKFIRE_TRANSACTION, CONPROF_APP, PROFILE_UUID } from './helpers/observability.js';
 
 const h = useHarness();
 
 const env = { project_id: SEED.projectId, environment_name: SEED.environmentName };
+const range = { ...env, from: 1_793_000_000, to: 1_793_003_600 };
+const conprof = { ...env, app: CONPROF_APP, profile_type: 'cpu' };
 const json = (text: string): unknown => JSON.parse(text);
 
 function postInitialize(authorization?: string): Promise<globalThis.Response> {
@@ -165,6 +168,81 @@ const CASES: ToolCase[] = [
     tool: 'get-certificate',
     args: { project_id: SEED.projectId, certificate_id: SEED.certificateId },
     check: text => expect(text).toContain(SEED.certificateId),
+  },
+  {
+    tool: 'get-environment-observability',
+    args: env,
+    check: text =>
+      expect(json(text)).toMatchObject({
+        services: ['app'],
+        available_tools: [
+          'get-environment-http-breakdown',
+          'get-environment-resources',
+          'get-environment-server-metrics',
+          'get-environment-transactions',
+          'list-continuous-profiling-apps',
+        ],
+      }),
+  },
+  { tool: 'get-environment-http-breakdown', args: { ...range, kind: 'user_agents' } },
+  { tool: 'get-environment-resources', args: { ...range, view: 'service', service: 'app' } },
+  // The mock answers 404 when keys is missing, as the API requires it.
+  { tool: 'get-environment-server-metrics', args: { ...range, view: 'global' } },
+  {
+    tool: 'get-environment-transactions',
+    args: range,
+    check: text =>
+      expect(json(text)).toEqual({
+        transactions: { data: [{ transaction: BLACKFIRE_TRANSACTION, impact: 0.42 }] },
+      }),
+  },
+  { tool: 'get-environment-top-spans', args: { ...range, transaction: BLACKFIRE_TRANSACTION } },
+  {
+    tool: 'list-environment-profiles',
+    args: { ...env, transaction: BLACKFIRE_TRANSACTION, start_date: '2026-11-01T00:00:00Z' },
+    check: text =>
+      expect(json(text)).toMatchObject({
+        profiles: [{ uuid: PROFILE_UUID, blackfire_url: expect.stringContaining(PROFILE_UUID) }],
+      }),
+  },
+  {
+    tool: 'get-environment-profile-recommendations',
+    args: env,
+    check: text =>
+      expect(json(text)).toMatchObject({ recommendations: [{ profile_uuid: PROFILE_UUID }] }),
+  },
+  { tool: 'get-environment-profile', args: { ...env, uuid: PROFILE_UUID, view: 'graph' } },
+  {
+    tool: 'list-continuous-profiling-apps',
+    args: env,
+    check: text => expect(Object.keys((json(text) as any).applications)).toEqual([CONPROF_APP]),
+  },
+  { tool: 'get-continuous-profiling-filters', args: conprof },
+  { tool: 'get-continuous-profiling-timeline', args: conprof },
+  {
+    tool: 'get-continuous-profiling-merge',
+    args: conprof,
+    check: text =>
+      expect(json(text)).toEqual({
+        units: 'nanoseconds',
+        total: 100,
+        coverage: 1,
+        functions: [
+          {
+            name: 'App\\Kernel::handle',
+            filename: '/app/src/Kernel.php',
+            self: 90,
+            total: 90,
+            lines: [{ line: 42, self: 90 }],
+          },
+        ],
+      }),
+  },
+  {
+    name: 'get-continuous-profiling-merge with out "dot"',
+    tool: 'get-continuous-profiling-merge',
+    args: { ...conprof, out: 'dot' },
+    check: text => expect(text).toContain('digraph'),
   },
 ];
 
