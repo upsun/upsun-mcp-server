@@ -13,6 +13,7 @@ import { createLogger } from '../core/logger.js';
 // Create logger for backup operations
 const log = createLogger('MCP:Tool:backup-commands');
 import { z } from 'zod';
+import { EnvironmentBackupsApi, Resources8InitEnum } from 'upsun-sdk-node';
 
 /**
  * Registers backup management tools with the MCP server.
@@ -23,9 +24,6 @@ import { z } from 'zod';
  * - get-backup: Retrieves information about a specific backup
  * - list-backup: Lists all backups for an environment
  * - restore-backup: Restores an environment from a backup
- *
- * @note Many of these tools are currently marked as "TODO" and will return
- * placeholder responses until implementation is complete.
  *
  * @param adapter - The MCP adapter instance to register tools with
  *
@@ -164,34 +162,39 @@ export function registerBackup(adapter: McpAdapter): void {
 
   /**
    * Tool: restore-backup
-   * Restores an environment from a backup.
-   *
-   * This operation allows for point-in-time recovery of an environment,
-   * or for creating a new environment based on a backup of another environment.
-   * The restore can include code, data, or both depending on the parameters.
-   *
-   * @todo Implementation is pending
+   * Restores a backup of an environment, into the same environment or a new one.
    *
    * @param project_id - The project ID containing the environment
-   * @param environment_name - The name of the source environment with the backup
-   * @param target_environment_name - The name of the environment to restore to
-   * @param no_code - Whether to exclude code from the restore (default: false)
-   * @param no_resources - Whether to exclude resources from the restore (default: false)
-   * @param resources_init - Source for initializing resources (default: "backup")
+   * @param environment_name - The name of the environment that has the backup
+   * @param backup_id - The ID of the backup to restore
+   * @param target_environment_name - The environment to restore into (default: the same environment)
+   * @param no_code - Restore only the data, not the code (default: false)
+   * @param no_resources - Keep the current resources, not those of the backup (default: false)
+   * @param resources_init - Resources for new services: backup, default, minimum or parent (default: backup)
    */
   if (adapter.isMode()) {
     adapter.server.registerTool(
       'restore-backup',
       {
         annotations: { destructiveHint: true },
-        description: 'Restore a backups of upsun project',
+        description:
+          'Restore a backup of an environment on upsun project, into the same environment or a new one',
         inputSchema: {
           project_id: Schema.projectId(),
           environment_name: Schema.environmentName(),
-          target_environment_name: Schema.environmentName(),
-          no_code: z.boolean().default(false).optional(),
-          no_resources: z.boolean().default(false).optional(),
-          resources_init: z.string().default('backup').optional(),
+          backup_id: Schema.backupId(),
+          target_environment_name: Schema.environmentName()
+            .optional()
+            .describe('Environment to restore into. Default: the same environment.'),
+          no_code: z.boolean().default(false).describe('Restore only the data, not the code.'),
+          no_resources: z
+            .boolean()
+            .default(false)
+            .describe('Keep the current resources, not those of the backup.'),
+          resources_init: z
+            .enum(Resources8InitEnum)
+            .default('backup')
+            .describe('Resources for services that the environment does not have yet.'),
         },
       },
       ToolWrapper.trace(
@@ -199,15 +202,29 @@ export function registerBackup(adapter: McpAdapter): void {
         async ({
           project_id,
           environment_name,
+          backup_id,
           target_environment_name,
           no_code,
           no_resources,
           resources_init,
         }) => {
           log.debug(
-            `Restore Backup from Environment ${environment_name} to ${target_environment_name} in Project ${project_id}, no_code: ${no_code}, no_resources: ${no_resources}, resources_init: ${resources_init}`
+            `Restore Backup ${backup_id} of Environment ${environment_name} to ${target_environment_name ?? environment_name} in Project ${project_id}`
           );
-          const result = 'TODO'; //await adapter.client.backups.restore(project_id, environment_name, target_environment_name, no_code, no_resources, resources_init);
+          // BackupsTask.restore() sends a null environment_name, and types `init` with an enum
+          // that lacks "backup" and "parent".
+          const result = await new EnvironmentBackupsApi(adapter.client.apiConfig).restoreBackup({
+            projectId: project_id,
+            environmentId: environment_name,
+            backupId: backup_id,
+            environmentRestoreInput: {
+              // Omitted, not null: the API answers 500 to a null environment_name.
+              environmentName: target_environment_name,
+              restoreCode: !no_code,
+              restoreResources: !no_resources,
+              resources: { init: resources_init },
+            },
+          });
           return Response.json(result);
         }
       )

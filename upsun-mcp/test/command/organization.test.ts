@@ -64,11 +64,6 @@ const mockCreateResult = {
   message: 'Organization created successfully',
 };
 
-const mockDeleteResult = {
-  success: true,
-  message: 'Organization deleted successfully',
-};
-
 // ...existing code...
 
 // ...existing code...
@@ -100,7 +95,7 @@ describe('Organization Command Module', () => {
 
     // Setup default mock responses
     mockClient.organizations.create.mockResolvedValue(mockCreateResult);
-    mockClient.organizations.delete.mockResolvedValue(mockDeleteResult);
+    mockClient.organizations.delete.mockResolvedValue(undefined);
     mockClient.organizations.info.mockResolvedValue(mockOrganization);
     mockClient.organizations.listCurrentUserOrgs.mockResolvedValue(mockOrganizationList);
   });
@@ -234,21 +229,14 @@ describe('Organization Command Module', () => {
     });
 
     it('should delete an organization successfully', async () => {
+      // The API answers 204 with no body, so the SDK resolves to undefined.
       const callback = toolCallbacks['delete-organization'];
-      const params = {
-        organization_id: '123456789012345678901234567',
-      };
 
-      const result = await callback(params);
+      const result = await callback({ organization_id: '123456789012345678901234567' });
 
       expect(mockClient.organizations.delete).toHaveBeenCalledWith('123456789012345678901234567');
       expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(mockDeleteResult, null, 2),
-          },
-        ],
+        content: [{ type: 'text', text: 'Organization 123456789012345678901234567 deleted' }],
       });
     });
 
@@ -263,34 +251,6 @@ describe('Organization Command Module', () => {
 
       await expect(callback(params)).rejects.toThrow(errorMessage);
       expect(mockClient.organizations.delete).toHaveBeenCalledWith('invalid-org-id');
-    });
-
-    it('should handle deletion of organization with projects', async () => {
-      const callback = toolCallbacks['delete-organization'];
-      mockClient.organizations.delete.mockResolvedValue({
-        success: false,
-        error: 'Cannot delete organization with active projects',
-      });
-
-      const params = {
-        organization_id: '123456789012345678901234567',
-      };
-
-      const result = await callback(params);
-
-      expect(mockClient.organizations.delete).toHaveBeenCalledWith('123456789012345678901234567');
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              { success: false, error: 'Cannot delete organization with active projects' },
-              null,
-              2
-            ),
-          },
-        ],
-      });
     });
   });
 

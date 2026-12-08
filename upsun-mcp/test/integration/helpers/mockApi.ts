@@ -1,0 +1,593 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import type { CryptoKey, JWK, JWTPayload } from 'jose';
+import { handleLogs } from './observability.js';
+
+/**
+ * Seed data, shaped like real API responses. IDs have their real formats and lengths, so that
+ * input validation is tested against them (AI-232).
+ */
+export const SEED = {
+  userId: 'f8a2c1d0-3b4e-4f5a-9c6d-7e8f9a0b1c2d',
+  organizationId: '01JQ4ZKXN8B2V5R7T9W3Y6H0MC',
+  projectId: 'abcdefghij234',
+  environmentName: 'main',
+  activityId: 'bk3xq7n2mfp5a',
+  // Real backup IDs are 26 characters.
+  backupId: 'a1b2c3d4e5f6g7h8i9j0k1l2m3',
+  // Real certificate IDs are 64-character hex digests.
+  certificateId: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  domainName: 'www.example.com',
+  // The only API token that the token endpoint accepts.
+  apiToken: 'mock-api-token-0123456789abcdef',
+  subscriptionId: '1234567',
+  sshKeyId: 12345,
+  primaryRoute: 'https://main-bvxea6i-abcdefghij234.eu-5.platformsh.site/',
+  activityLog: 'Building application "app"\nDeploying\n',
+} as const;
+
+const API_TIME = '2026-11-01T10:00:00.000000+00:00';
+
+/** A recorded API request, for assertions on what the server sent. */
+export interface ApiRequest {
+  method: string;
+  path: string;
+  /** The query string, with its leading "?". */
+  query: string;
+  authorization?: string;
+  /** The parsed JSON body, if any. */
+  body?: unknown;
+}
+
+/** A response with a status other than 200. */
+class Reply {
+  constructor(
+    readonly status: number,
+    readonly body?: unknown
+  ) {}
+}
+
+/** Returns the response body (200), a Reply, or a falsy value (404). */
+type Handler = (match: RegExpMatchArray) => unknown;
+
+// The project API's generic views: actions and updates answer 200 "OK", creations 201
+// "created", deletions 200 "deleted", with the activities they start.
+const activities = (status: string, code: number): Reply =>
+  new Reply(code, { status, code, _embedded: { activities: [activity()] } });
+const accepted = (): Reply => activities('OK', 200);
+const created = (): Reply => activities('created', 201);
+const deleted = (): Reply => activities('deleted', 200);
+const noContent = (): Reply => new Reply(204);
+
+/**
+ * An HTTP mock of the Upsun API and of the Auth server's JWKS. It signs ES256 tokens with a key
+ * that only its JWKS publishes, so the server under test runs its real verifier.
+ */
+export class MockApi {
+  readonly requests: ApiRequest[] = [];
+  /** Access tokens issued by the api_token grant, in order. */
+  readonly issuedTokens: string[] = [];
+  private readonly revokedTokens = new Set<string>();
+  private server?: Server;
+  private privateKey?: CryptoKey;
+  private jwk?: JWK;
+  url = '';
+
+  async start(): Promise<void> {
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    this.privateKey = privateKey;
+    this.jwk = { ...(await exportJWK(publicKey)), kid: 'mock-key', alg: 'ES256', use: 'sig' };
+    this.server = createServer((req, res) => void this.handle(req, res));
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once('error', reject).listen(0, '127.0.0.1', resolve);
+    });
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  async stop(): Promise<void> {
+    this.server?.closeAllConnections();
+    await new Promise(resolve => this.server?.close(resolve));
+  }
+
+  /** The issuer that the server must trust: this mock's URL. */
+  get issuer(): string {
+    return this.url;
+  }
+
+  /** Signs an access token like Upsun Auth's; claims override the defaults. */
+  sign(audience: string, claims: JWTPayload = {}): Promise<string> {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({
+      iss: this.issuer,
+      aud: audience,
+      sub: SEED.userId,
+      cid: 'mcp-client',
+      scp: ['offline_access'],
+      iat: now,
+      exp: now + 300,
+      ...claims,
+    })
+      .setProtectedHeader({ alg: 'ES256', kid: this.jwk!.kid })
+      .sign(this.privateKey!);
+  }
+
+  private routes(): [string, RegExp, Handler][] {
+    const p = `/projects/(${SEED.projectId})`;
+    const e = `${p}/environments/(${SEED.environmentName})`;
+    return [
+      ['GET', /^\/\.well-known\/jwks\.json$/, () => ({ keys: [this.jwk] })],
+      ['GET', /^\/users\/me$/, () => user()],
+      ['GET', /^\/users\/([^/]+)\/organizations$/, () => ({ items: [organization()], _links: {} })],
+      ['GET', /^\/organizations\/([^/]+)$/, m => m[1] === SEED.organizationId && organization()],
+      [
+        'GET',
+        /^\/organizations\/([^/]+)\/projects$/,
+        m => m[1] === SEED.organizationId && { items: [orgProject()], _links: {} },
+      ],
+      ['GET', new RegExp(`^${p}$`), () => project()],
+      ['GET', new RegExp(`^${p}/environments$`), () => [environment()]],
+      ['GET', new RegExp(`^${e}$`), () => environment()],
+      ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment()],
+      ['GET', new RegExp(`^${p}/activities$`), () => [activity()]],
+      ['GET', new RegExp(`^${p}/activities/([^/]+)$`), m => m[2] === SEED.activityId && activity()],
+      ['GET', new RegExp(`^${e}/backups$`), () => [backup()]],
+      ['GET', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && backup()],
+      ['GET', new RegExp(`^${p}/certificates$`), () => [certificate()]],
+      [
+        'GET',
+        new RegExp(`^${p}/certificates/([^/]+)$`),
+        m => m[2] === SEED.certificateId && certificate(),
+      ],
+      ['GET', new RegExp(`^${p}/domains$`), () => [domain()]],
+      ['GET', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && domain()],
+
+      // Write endpoints.
+      ['POST', /^\/organizations$/, () => new Reply(201, organization())],
+      ['DELETE', /^\/organizations\/([^/]+)$/, m => m[1] === SEED.organizationId && noContent()],
+      [
+        'POST',
+        /^\/organizations\/([^/]+)\/subscriptions$/,
+        m => m[1] === SEED.organizationId && new Reply(201, subscription('provisioning')),
+      ],
+      [
+        'GET',
+        /^\/organizations\/([^/]+)\/subscriptions\/([^/]+)$/,
+        m => m[2] === SEED.subscriptionId && subscription('active'),
+      ],
+      [
+        'DELETE',
+        /^\/organizations\/([^/]+)\/subscriptions\/([^/]+)$/,
+        m => m[2] === SEED.subscriptionId && noContent(),
+      ],
+      ...['activate', 'merge', 'pause', 'redeploy', 'resume', 'backup'].map(
+        action => ['POST', new RegExp(`^${e}/${action}$`), accepted] as [string, RegExp, Handler]
+      ),
+      ['DELETE', new RegExp(`^${e}$`), deleted],
+      ['DELETE', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && deleted()],
+      [
+        'POST',
+        new RegExp(`^${e}/backups/([^/]+)/restore$`),
+        m => m[3] === SEED.backupId && this.restore(),
+      ],
+      ['POST', new RegExp(`^${p}/certificates$`), created],
+      [
+        'DELETE',
+        new RegExp(`^${p}/certificates/([^/]+)$`),
+        m => m[2] === SEED.certificateId && deleted(),
+      ],
+      ['POST', new RegExp(`^${p}/domains$`), created],
+      ['PATCH', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && accepted()],
+      ['DELETE', new RegExp(`^${p}/domains/([^/]+)$`), m => m[2] === SEED.domainName && deleted()],
+      [
+        'POST',
+        new RegExp(`^${p}/activities/([^/]+)/cancel$`),
+        m => m[2] === SEED.activityId && accepted(),
+      ],
+      [
+        'POST',
+        /^\/users\/([^/]+)\/ssh-keys$/,
+        m => m[1] === SEED.userId && new Reply(201, sshKey()),
+      ],
+      [
+        'DELETE',
+        /^\/users\/([^/]+)\/ssh-keys\/([^/]+)$/,
+        m => m[1] === SEED.userId && m[2] === String(SEED.sshKeyId) && noContent(),
+      ],
+    ];
+  }
+
+  /** Makes the API refuse an issued access token, as if it expired or was revoked. */
+  revoke(token: string): void {
+    this.revokedTokens.add(token);
+  }
+
+  /**
+   * The Auth token endpoint, for the api_token grant only. Like Upsun Auth, it needs the
+   * `platform-api-user` client in Basic auth, and answers 401 to an unknown API token.
+   * It issues no refresh token.
+   */
+  private token(res: ServerResponse, form: URLSearchParams, authorization?: string): void {
+    if (authorization !== `Basic ${btoa('platform-api-user:')}`) {
+      return send(res, 401, { error: 'invalid_client' });
+    }
+    if (form.get('grant_type') !== 'api_token') {
+      return send(res, 400, { error: 'unsupported_grant_type' });
+    }
+    if (form.get('api_token') !== SEED.apiToken) {
+      return send(res, 401, {
+        error: 'request_unauthorized',
+        error_description: 'The request could not be authorized.',
+      });
+    }
+    const accessToken = `api-access-token-${this.issuedTokens.length + 1}`;
+    this.issuedTokens.push(accessToken);
+    send(res, 200, {
+      access_token: accessToken,
+      token_type: 'bearer',
+      expires_in: 900,
+      scope: '',
+    });
+  }
+
+  /**
+   * Validates the restore input like the project API: unknown keys get 400, and a null
+   * environment_name or branch_from gets 500 (the server runs its branch name validator on None).
+   */
+  private restore(): Reply {
+    const body = (this.requests.at(-1)?.body ?? {}) as Record<string, unknown>;
+    const known = [
+      'environment_name',
+      'branch_from',
+      'restore_code',
+      'restore_resources',
+      'resources',
+    ];
+    const unknown = Object.keys(body).find(key => !known.includes(key));
+    if (unknown) {
+      return new Reply(400, {
+        status: 'error',
+        code: 400,
+        title: 'Bad Request',
+        message: 'Unrecognized keys in mapping',
+        detail: { error: `Unknown key "${unknown}"` },
+      });
+    }
+    if (body.environment_name === null || body.branch_from === null) {
+      return new Reply(500, {
+        status: 'error',
+        code: 500,
+        title: 'Internal Server Error',
+        message: 'TypeError',
+      });
+    }
+    return accepted();
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const path = new URL(req.url ?? '/', this.url).pathname;
+    const method = req.method ?? 'GET';
+    let raw = '';
+    for await (const chunk of req) {
+      raw += chunk;
+    }
+    this.requests.push({
+      method,
+      path,
+      query: new URL(req.url ?? '/', this.url).search,
+      authorization: req.headers.authorization,
+      body: !raw
+        ? undefined
+        : req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
+          ? Object.fromEntries(new URLSearchParams(raw))
+          : JSON.parse(raw),
+    });
+
+    if (method === 'POST' && path === '/oauth2/token') {
+      return this.token(res, new URLSearchParams(raw), req.headers.authorization);
+    }
+
+    const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+    if (path !== '/.well-known/jwks.json' && (!bearer || this.revokedTokens.has(bearer))) {
+      return send(res, 401, { error: 'invalid_token' });
+    }
+
+    const logs = path.match(
+      new RegExp(
+        `^/projects/(${SEED.projectId})/environments/(${SEED.environmentName})/observability/logs/(overview|query)$`
+      )
+    );
+    if (method === 'GET' && logs) {
+      const params = new URL(req.url ?? '/', this.url).searchParams;
+      const { status, body } = handleLogs(
+        logs[3] as 'overview' | 'query',
+        params,
+        logs[1],
+        logs[2]
+      );
+      res.writeHead(status, {
+        'content-type': status === 200 ? 'application/json' : 'application/problem+json',
+      });
+      res.end(JSON.stringify(body));
+      return;
+    }
+
+    // The log endpoint streams JSON lines and ends with a seal record.
+    const log = path.match(new RegExp(`^/projects/${SEED.projectId}/activities/([^/]+)/log$`));
+    if (method === 'GET' && log?.[1] === SEED.activityId) {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      SEED.activityLog
+        .split(/(?<=\n)/)
+        .forEach((message, i) => res.write(JSON.stringify({ _id: i, data: { message } }) + '\n'));
+      res.end(JSON.stringify({ _id: 99, seal: true }) + '\n');
+      return;
+    }
+
+    for (const [routeMethod, pattern, handler] of this.routes()) {
+      const match = path.match(pattern);
+      if (method === routeMethod && match) {
+        const body = handler(match);
+        if (!body) {
+          return notFound(res);
+        }
+        return body instanceof Reply ? send(res, body.status, body.body) : send(res, 200, body);
+      }
+    }
+    notFound(res);
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  if (body === undefined) {
+    res.writeHead(status).end();
+    return;
+  }
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+function notFound(res: ServerResponse): void {
+  send(res, 404, {
+    status: 'error',
+    code: 404,
+    message: 'Not Found',
+    detail: {},
+    title: 'Not Found',
+  });
+}
+
+function user(): object {
+  return {
+    id: SEED.userId,
+    username: 'mock-user',
+    email: 'mock-user@example.com',
+    first_name: 'Mock',
+    last_name: 'User',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function organization(): object {
+  return {
+    id: SEED.organizationId,
+    type: 'flexible',
+    owner_id: SEED.userId,
+    name: 'mock-org',
+    label: 'Mock organization',
+    country: 'FR',
+    capabilities: [],
+    vendor: 'upsun',
+    status: 'active',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function orgProject(): object {
+  return {
+    id: SEED.projectId,
+    organization_id: SEED.organizationId,
+    subscription_id: '1234567',
+    vendor: 'upsun',
+    region: 'eu-5.platform.sh',
+    title: 'Mock project',
+    type: 'flexible',
+    plan: 'upsun/flexible',
+    status: 'active',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function subscription(status: string): object {
+  return {
+    id: SEED.subscriptionId,
+    status,
+    owner: SEED.userId,
+    vendor: 'upsun',
+    plan: 'upsun/flexible',
+    project_id: status === 'active' ? SEED.projectId : null,
+    project_title: 'New project',
+    project_region: 'eu-5.platform.sh',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function sshKey(): object {
+  return {
+    key_id: SEED.sshKeyId,
+    uid: SEED.userId,
+    fingerprint: 'SHA256:mock',
+    title: 'mock-key',
+    value: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMock mock@example.com',
+    changed: API_TIME,
+  };
+}
+
+function project(): object {
+  return {
+    id: SEED.projectId,
+    title: 'Mock project',
+    region: 'eu-5.platform.sh',
+    organization: SEED.organizationId,
+    owner: SEED.userId,
+    default_branch: SEED.environmentName,
+    subscription: {
+      license_uri: `https://accounts.example.com/api/v1/licenses/${SEED.subscriptionId}`,
+      plan: 'upsun/flexible',
+      environments: 3,
+      storage: 5120,
+      included_users: 1,
+      subscription_management_uri: '',
+      restricted: false,
+      suspended: false,
+      user_licenses: 1,
+    },
+    status: { code: 'provisioned', message: 'ok' },
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function environment(): object {
+  return {
+    id: SEED.environmentName,
+    name: SEED.environmentName,
+    machine_name: 'main-bvxea6i',
+    title: 'Main',
+    type: 'production',
+    status: 'active',
+    parent: null,
+    default_domain: null,
+    is_main: true,
+    has_code: true,
+    resources_overrides: {},
+    head_commit: '0123456789abcdef0123456789abcdef01234567',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function deployment(): object {
+  return {
+    id: 'current',
+    cluster_name: 'abcdefghij234-main-bvxea6i',
+    head_commit: '0123456789abcdef0123456789abcdef01234567',
+    deployment_target: 'local',
+    enable_smtp: true,
+    restrict_robots: true,
+    variables: [],
+    access: [],
+    tasks: {},
+    container_profiles: {},
+    project_info: { name: SEED.projectId, settings: {} },
+    environment_info: { name: SEED.environmentName, is_main: true, is_production: true },
+    services: {},
+    webapps: {},
+    workers: {},
+    routes: {
+      [SEED.primaryRoute]: {
+        primary: true,
+        id: null,
+        production_url: 'https://www.example.com/',
+        attributes: {},
+        type: 'upstream',
+        tls: {},
+        upstream: 'app:http',
+        original_url: 'https://{default}/',
+        cache: { enabled: true, default_ttl: 0, cookies: ['*'], headers: ['Accept'] },
+        ssi: { enabled: false },
+      },
+      [SEED.primaryRoute.replace('https://', 'https://www.')]: {
+        primary: false,
+        id: null,
+        production_url: 'https://www.www.example.com/',
+        attributes: {},
+        type: 'redirect',
+        tls: {},
+        to: SEED.primaryRoute,
+        original_url: 'https://www.{default}/',
+        redirects: { expires: '-1s', paths: {} },
+      },
+    },
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function activity(): object {
+  return {
+    id: SEED.activityId,
+    type: 'environment.push',
+    state: 'complete',
+    result: 'success',
+    project: SEED.projectId,
+    environments: [SEED.environmentName],
+    description: '<user>Mock User</user> pushed to <environment>Main</environment>',
+    text: 'Mock User pushed to Main',
+    completion_percent: 100,
+    parameters: {},
+    failure_reason: null,
+    cancelled_at: null,
+    expires_at: null,
+    timings: {},
+    log: '',
+    payload: {},
+    commands: [],
+    created_at: API_TIME,
+    updated_at: API_TIME,
+    started_at: API_TIME,
+    completed_at: API_TIME,
+  };
+}
+
+function backup(): object {
+  return {
+    id: SEED.backupId,
+    status: 'CREATED',
+    expires_at: '2026-12-01T10:00:00.000000+00:00',
+    index: 1,
+    commit_id: '0123456789abcdef0123456789abcdef01234567',
+    environment: SEED.environmentName,
+    safe: true,
+    restorable: true,
+    automated: false,
+    size_of_volumes: 1024,
+    size_used: 512,
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function certificate(): object {
+  return {
+    id: SEED.certificateId,
+    certificate: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n',
+    chain: [],
+    is_provisioned: true,
+    is_invalid: false,
+    is_root: false,
+    domains: [SEED.domainName],
+    auth_type: [],
+    issuer: [{ oid: '2.5.4.3', alias: 'commonName', value: 'R3' }],
+    expires_at: '2027-02-01T10:00:00.000000+00:00',
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+function domain(): object {
+  return {
+    id: SEED.domainName,
+    type: 'production',
+    project: SEED.projectId,
+    name: SEED.domainName,
+    registered_name: 'example.com',
+    attributes: {},
+    is_default: true,
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
