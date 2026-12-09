@@ -158,9 +158,9 @@ const INVALID_TOKEN_ERRORS: Record<string, string> = {
   ERR_JOSE_ALG_NOT_ALLOWED: 'Token signing algorithm not allowed',
   ERR_JWS_SIGNATURE_VERIFICATION_FAILED: 'Invalid token signature',
   ERR_JWKS_NO_MATCHING_KEY: 'Unknown token signing key',
-  // A token with no kid, when the JWKS holds more than one ES256 key.
+  // A token with no kid, when the JWKS holds more than one key for its algorithm.
   ERR_JWKS_MULTIPLE_MATCHING_KEYS: 'Unknown token signing key',
-  // An unknown crit header. ES256-only algorithms keep JWKS-side causes out of this code.
+  // An unknown crit header. EC-only algorithms keep JWKS-side causes out of this code.
   ERR_JOSE_NOT_SUPPORTED: 'Malformed token',
   ERR_JWT_EXPIRED: 'Token expired',
   ERR_JWT_CLAIM_VALIDATION_FAILED: 'Invalid token claims',
@@ -169,7 +169,7 @@ const INVALID_TOKEN_ERRORS: Record<string, string> = {
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
 /**
- * Verifies Upsun Auth JWT access tokens: ES256 signature, issuer, expiry,
+ * Verifies Upsun Auth JWT access tokens: ES256 or ES384 signature, issuer, expiry,
  * issued-at and audience.
  *
  * The audience must be the protected resource URL. A token with an empty
@@ -200,7 +200,8 @@ export class JwtTokenVerifier {
     let payload: JWTPayload;
     try {
       ({ payload } = await jwtVerify(token, this.options.keys, {
-        algorithms: ['ES256'],
+        // ES384 for the P-384 key rotation; ES256 is removed once it completes.
+        algorithms: ['ES256', 'ES384'],
         issuer: this.options.issuer,
         requiredClaims: ['exp'],
       }));

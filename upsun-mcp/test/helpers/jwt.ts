@@ -12,6 +12,7 @@ export interface TestAuth {
   /** A verifier that trusts only the test key. */
   verifier(clockSkewSeconds?: number): JwtTokenVerifier;
   privateKey: CryptoKey;
+  publicKey: CryptoKey;
 }
 
 /**
@@ -25,6 +26,7 @@ export async function createTestAuth(): Promise<TestAuth> {
 
   return {
     privateKey,
+    publicKey,
     sign: (claims = {}) => {
       const now = Math.floor(Date.now() / 1000);
       return new SignJWT({
