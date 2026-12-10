@@ -1,6 +1,6 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerProject } from '../../src/command/project';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerProject } from '../../src/command/project.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 import { SubscriptionsApi } from 'upsun-sdk-node';
 

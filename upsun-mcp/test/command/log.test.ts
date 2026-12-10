@@ -1,8 +1,8 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { Configuration } from 'upsun-sdk-node';
 import { z } from 'zod';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerLog } from '../../src/command/log';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerLog } from '../../src/command/log.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 jest.mock('../../src/core/logger', () => ({

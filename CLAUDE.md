@@ -35,8 +35,10 @@ Read tools add `full: Schema.full()` to the schema and return
   config test expects the default port 3000.
 - `npm run test:integration` runs the built server against the mock API in
   `test/integration/helpers/mockApi.ts`. Add a row to `CASES` in
-  `server.int.ts` (read tools) or `write.int.ts` (write tools) for a new tool.
-  A known bug is an `it.failing` case. The mock must send every array and map
+  `test/shared/readTools.ts` (read tools, shared with the e2e suite) or
+  `write.int.ts` (write tools) for a new tool.
+  A known bug is an `it.failing` test, outside the shared `CASES` table. The mock must send every array and map
   field that the SDK's `FromJSON` reads (it calls `.map()` on them), or the
   tool fails.
 - Coverage thresholds are in `jest.config.ts`; check with `npm run coverage:check`.
+- ts-jest does not type-check the tests; `npm run typecheck:test` does, in CI.

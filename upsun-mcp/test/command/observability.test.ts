@@ -1,5 +1,5 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { registerObservability } from '../../src/command/observability';
+import { registerObservability } from '../../src/command/observability.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 import { parsedText, registerTools, ToolRegistry } from '../helpers/tool-registry.js';
 
