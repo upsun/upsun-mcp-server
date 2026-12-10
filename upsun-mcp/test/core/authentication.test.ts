@@ -249,6 +249,25 @@ describe('Authentication Module', () => {
     });
 
     describe('signature', () => {
+      // During the P-384 key rotation, the JWKS holds both an ES256 and an ES384 key.
+      it.each(['ES256', 'ES384'])('accepts a %s token from a mixed key set', async alg => {
+        const es384 = await generateKeyPair('ES384');
+        const keys = createLocalJWKSet({
+          keys: [
+            { ...(await exportJWK(es384.publicKey)), kid: 'p384-key', alg: 'ES384' },
+            // The test key is ES256.
+            { ...(await exportJWK(auth.publicKey)), kid: TEST_KID, alg: 'ES256' },
+          ],
+        });
+        const mixed = new JwtTokenVerifier({ keys, issuer: TEST_ISSUER, resource: TEST_RESOURCE });
+        const [kid, privateKey] =
+          alg === 'ES384' ? ['p384-key', es384.privateKey] : [TEST_KID, auth.privateKey];
+        const token = await new SignJWT({ iss: TEST_ISSUER, aud: TEST_RESOURCE, exp: now() + 300 })
+          .setProtectedHeader({ alg, kid })
+          .sign(privateKey);
+        await expect(mixed.verifyAccessToken(token)).resolves.toMatchObject({ token });
+      });
+
       it('refuses a token signed with another key', async () => {
         const { privateKey } = await generateKeyPair('ES256');
         const token = new SignJWT({ iss: TEST_ISSUER, aud: TEST_RESOURCE, exp: now() + 300 })
