@@ -54,7 +54,8 @@ class ActivityListApi extends BaseAPI {
   async list(projectId: string, filters: ActivityListFilters): Promise<unknown> {
     const { environmentName, type, count, startsAt } = filters;
     let path = `/projects/${encodeURIComponent(projectId)}`;
-    if (environmentName !== undefined) {
+    // An agent can send "" to mean no environment; it would build `environments//activities`.
+    if (environmentName) {
       path += `/environments/${encodeURIComponent(environmentName)}`;
     }
     path += '/activities';

@@ -347,6 +347,13 @@ describe('Activity Command Module', () => {
       );
     });
 
+    // An agent can send "" to mean no environment filter.
+    it('should call the project activities route when environment_name is empty', async () => {
+      await toolCallbacks['list-activity']({ project_id: 'test-project-13', environment_name: '' });
+
+      expect(requestUrl().pathname).toBe('/projects/test-project-13/activities');
+    });
+
     it('should send one type key per value', async () => {
       await toolCallbacks['list-activity']({
         project_id: 'test-project-13',
