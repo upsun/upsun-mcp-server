@@ -8,10 +8,9 @@
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { resourceFromAttributes, defaultResource } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
-import { ConsoleSpanExporter } from '@opentelemetry/sdk-trace-base';
+import { ConsoleSpanExporter, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
-import { TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base';
 import { trace, context, SpanStatusCode, Span, Tracer } from '@opentelemetry/api';
 
 import * as pjson from '../../package.json' with { type: 'json' };
