@@ -778,7 +778,7 @@ See [Local and Remote MCPs for Perplexity](https://www.perplexity.ai/help-center
 
 ### Prerequisites for Development
 
-- Node.js 18+ required
+- Node.js 22.15+ required
 - TypeScript support
 
 ### Installation
