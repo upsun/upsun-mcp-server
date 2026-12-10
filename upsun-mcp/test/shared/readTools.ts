@@ -14,9 +14,12 @@ export interface Fixture {
   domainName?: string;
 }
 
-/** A fixture value that a case can need; the case is skipped when the value is missing. */
+/** A fixture value that a case can need. */
 export type FixtureKey =
   'organizationId' | 'primaryRoute' | 'activityId' | 'backupId' | 'certificateId' | 'domainName';
+
+// A fixture project may have none of these; a case that needs another missing value fails.
+const OPTIONAL_KEYS: FixtureKey[] = ['backupId', 'certificateId', 'domainName'];
 
 interface ToolCase {
   /** Test name; defaults to the tool name. */
@@ -164,7 +167,14 @@ export function describeReadTools(
     for (const c of CASES) {
       const name = c.name ?? c.tool;
       if (c.needs && !fixture[c.needs]) {
-        it.skip(`${name} (skipped: the fixture has no ${c.needs})`, () => {});
+        const reason = `the fixture has no ${c.needs}`;
+        if (OPTIONAL_KEYS.includes(c.needs)) {
+          it.skip(`${name} (skipped: ${reason})`, () => {});
+        } else {
+          it(name, () => {
+            throw new Error(`${reason}: the tool that gives it failed or changed its output`);
+          });
+        }
         continue;
       }
       if (c.logs && options.skipLogs) {

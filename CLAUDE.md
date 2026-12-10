@@ -37,7 +37,7 @@ Read tools add `full: Schema.full()` to the schema and return
   `test/integration/helpers/mockApi.ts`. Add a row to `CASES` in
   `test/shared/readTools.ts` (read tools, shared with the e2e suite) or
   `write.int.ts` (write tools) for a new tool.
-  A known bug is an `it.failing` case. The mock must send every array and map
+  A known bug is an `it.failing` test, outside the shared `CASES` table. The mock must send every array and map
   field that the SDK's `FromJSON` reads (it calls `.map()` on them), or the
   tool fails.
 - Coverage thresholds are in `jest.config.ts`; check with `npm run coverage:check`.

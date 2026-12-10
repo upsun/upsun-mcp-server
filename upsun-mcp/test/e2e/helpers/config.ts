@@ -34,24 +34,24 @@ function required(name: string, hint: string): string {
 }
 
 export function loadConfig(): E2eConfig {
-  const target = (process.env.MCP_E2E_TARGET ?? 'staging') as TargetName;
-  if (!(target in TARGETS)) {
+  const target = (process.env.MCP_E2E_TARGET || 'staging') as TargetName;
+  if (!Object.hasOwn(TARGETS, target)) {
     throw new Error(`MCP_E2E_TARGET must be one of: ${Object.keys(TARGETS).join(', ')}`);
   }
   const defaults = TARGETS[target];
-  const serverUrl = (process.env.MCP_E2E_URL ?? defaults.serverUrl).replace(/\/+$/, '');
+  const serverUrl = (process.env.MCP_E2E_URL || defaults.serverUrl).replace(/\/+$/, '');
 
   return {
     target,
     serverUrl,
     mcpUrl: `${serverUrl}/mcp`,
-    authUrl: process.env.MCP_E2E_AUTH_URL ?? defaults.authUrl,
-    cli: process.env.MCP_E2E_CLI ?? defaults.cli,
+    authUrl: process.env.MCP_E2E_AUTH_URL || defaults.authUrl,
+    cli: process.env.MCP_E2E_CLI || defaults.cli,
     projectId: required(
       'MCP_E2E_PROJECT',
       'Set it to a fixture project ID; `npm run test:e2e:setup` creates one on staging.'
     ),
-    environmentName: process.env.MCP_E2E_ENVIRONMENT ?? 'main',
+    environmentName: process.env.MCP_E2E_ENVIRONMENT || 'main',
     skipLogs: process.env.MCP_E2E_SKIP_LOGS === '1',
   };
 }
