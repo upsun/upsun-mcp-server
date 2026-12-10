@@ -16,7 +16,7 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
   const [project, routes, activities, backups, certificates, domains] = await Promise.all([
     read('info-project', { project_id: projectId }),
     read('list-route', env),
-    read('list-activity', { project_id: projectId }),
+    read('list-activity', { ...env, type: ['environment.push'] }),
     read('list-backup', env),
     read('list-certificate', { project_id: projectId }),
     read('list-domain', { project_id: projectId }),

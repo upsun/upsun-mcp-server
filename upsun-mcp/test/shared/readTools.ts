@@ -172,7 +172,9 @@ export function describeReadTools(
           it.skip(`${name} (skipped: ${reason})`, () => {});
         } else {
           it(name, () => {
-            throw new Error(`${reason}: the tool that gives it failed or changed its output`);
+            throw new Error(
+              `${reason}: the tool that gives it failed, changed its output, or found none`
+            );
           });
         }
         continue;
