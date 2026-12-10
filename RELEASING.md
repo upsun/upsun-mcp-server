@@ -77,9 +77,9 @@ maintenance window to be set.
    then connect an MCP client and call the tools the release changed.
 
    Run the end-to-end suite (see "End-to-end tests" in `README.md`) against
-   staging. A failure stops the release. `MCP_E2E_SKIP_OBSERVABILITY=1` skips
-   the log, Observability and profiling tools; remove it if the region of the
-   staging fixture has an observability pipeline:
+   staging. A failure stops the release. Staging has no observability
+   pipeline, so `MCP_E2E_SKIP_OBSERVABILITY=1` skips the log, Observability
+   and profiling tools:
 
    ```bash
    (cd upsun-mcp && MCP_E2E_SKIP_OBSERVABILITY=1 MCP_E2E_PROJECT=<staging-fixture> npm run test:e2e)
@@ -93,7 +93,9 @@ maintenance window to be set.
    ```
 
    Repeat the checks on `https://mcp.upsun.com/`, and run the end-to-end
-   suite against production:
+   suite against production. It is the only run of the log, Observability and
+   profiling tools against a real pipeline. If it fails, deploy the previous
+   release to `main` again:
 
    ```bash
    (cd upsun-mcp && MCP_E2E_TARGET=production MCP_E2E_PROJECT=<production-fixture> npm run test:e2e)
