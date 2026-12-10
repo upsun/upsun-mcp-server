@@ -12,6 +12,7 @@ import {
   envDetector,
   processDetector,
   hostDetector,
+  osDetector,
 } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import { ConsoleSpanExporter, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace';
@@ -137,8 +138,11 @@ export async function initTelemetry(): Promise<void> {
       resource,
       traceExporter,
       sampler,
-      // The SDK default adds serviceInstanceIdDetector, whose random UUID overrides service.instance.id.
-      resourceDetectors: [envDetector, processDetector, hostDetector],
+      // The SDK default list adds serviceInstanceIdDetector, whose random UUID overrides service.instance.id.
+      // Keep the rest of that list, and let OTEL_NODE_RESOURCE_DETECTORS replace it as the SDK allows.
+      ...(process.env.OTEL_NODE_RESOURCE_DETECTORS?.trim()
+        ? {}
+        : { resourceDetectors: [processDetector, hostDetector, osDetector, envDetector] }),
       instrumentations: [
         getNodeAutoInstrumentations({
           // Customize auto-instrumentation here if needed
