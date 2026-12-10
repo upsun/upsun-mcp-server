@@ -44,31 +44,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPSUN_CLI_TOKEN: ${{ secrets.UPSUN_CLI_TOKEN }}
           UPSUN_CLI_NO_INTERACTION: '1'
-        # The concurrency group cancels a pending run, and CI runs of main can finish out of order,
-        # so push the newest commit of main that passed CI, not the commit of this event.
-        run: |
-          gh run list --workflow ci.yml --branch main --event push --status success --limit 50 \
-            --json headSha --jq '.[].headSha' > "$RUNNER_TEMP/passed"
-          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main"
-          target="$(grep -Fx -m1 -f "$RUNNER_TEMP/passed" "$RUNNER_TEMP/main" || true)"
-          if [ -z "$target" ]; then
-            echo "::error::No commit of origin/main has a successful CI/CD Pipeline run."
-            exit 1
-          fi
-          staging_head="$(upsun environment:info head_commit --environment staging --project "$UPSUN_PROJECT")"
-          set +e
-          git merge-base --is-ancestor "$target" "$staging_head"
-          contained=$?
-          set -e
-          case "$contained" in
-            0)
-              echo "::notice::Staging runs $staging_head, which contains $target: nothing to push."
-              exit 0
-              ;;
-            1) ;;
-            *)
-              echo "::error::Cannot compare $target with the staging commit $staging_head."
-              exit 1
-              ;;
-          esac
-          upsun push "$target" --target staging --project "$UPSUN_PROJECT" --wait
+        run: .github/scripts/deploy-staging.sh
