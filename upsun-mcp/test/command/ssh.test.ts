@@ -1,6 +1,6 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerSshKey } from '../../src/command/ssh';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerSshKey } from '../../src/command/ssh.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 // Mock the logger module

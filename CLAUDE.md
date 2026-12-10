@@ -41,3 +41,4 @@ Read tools add `full: Schema.full()` to the schema and return
   field that the SDK's `FromJSON` reads (it calls `.map()` on them), or the
   tool fails.
 - Coverage thresholds are in `jest.config.ts`; check with `npm run coverage:check`.
+- ts-jest does not type-check the tests; `npm run typecheck:test` does, in CI.

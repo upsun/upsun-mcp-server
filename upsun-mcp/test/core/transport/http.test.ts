@@ -3,12 +3,12 @@ import { McpServer } from '@modelcontextprotocol/server';
 import request from 'supertest';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 
-import { GatewayServer } from '../../../src/core/gateway';
-import { HttpTransport } from '../../../src/core/transport/http';
-import { JwtTokenVerifier, WritableMode } from '../../../src/core/authentication';
-import { ToolWrapper } from '../../../src/core/helper';
-import { createTestAuth } from '../../helpers/jwt';
-import type { TestAuth } from '../../helpers/jwt';
+import { GatewayServer } from '../../../src/core/gateway.js';
+import { HttpTransport } from '../../../src/core/transport/http.js';
+import { JwtTokenVerifier, WritableMode } from '../../../src/core/authentication.js';
+import { ToolWrapper } from '../../../src/core/helper.js';
+import { createTestAuth } from '../../helpers/jwt.js';
+import type { TestAuth } from '../../helpers/jwt.js';
 
 /** Adapter whose server has one tool that fails with an upstream 401. */
 class StubAdapter {

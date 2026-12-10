@@ -1,7 +1,7 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { z } from 'zod';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerCertificate } from '../../src/command/certificate';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerCertificate } from '../../src/command/certificate.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 // Mock the logger module

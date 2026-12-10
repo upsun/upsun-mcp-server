@@ -1,5 +1,5 @@
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
-import { LruCache } from '../../src/core/lruCache';
+import { LruCache } from '../../src/core/lruCache.js';
 
 describe('LruCache', () => {
   afterEach(() => {

@@ -11,15 +11,15 @@ import {
   requireMcpAuth,
   API_KEY_CLIENT_ID,
   AuthType,
-} from '../../src/core/authentication';
+} from '../../src/core/authentication.js';
 
 import { SignJWT, createLocalJWKSet, createRemoteJWKSet, exportJWK, generateKeyPair } from 'jose';
 import type { JWTPayload } from 'jose';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createLogger } from '../../src/core/logger';
-import { TEST_ISSUER, TEST_KID, TEST_RESOURCE, createTestAuth } from '../helpers/jwt';
-import type { TestAuth } from '../helpers/jwt';
+import { createLogger } from '../../src/core/logger.js';
+import { TEST_ISSUER, TEST_KID, TEST_RESOURCE, createTestAuth } from '../helpers/jwt.js';
+import type { TestAuth } from '../helpers/jwt.js';
 
 describe('Authentication Module', () => {
   describe('OAuth2 Configuration', () => {
