@@ -241,6 +241,30 @@ describe('Continuous Profiling Command Module', () => {
       expect(result.coverage).toBe(0.53);
     });
 
+    it('sends the profile type, the time range and the filter modes', async () => {
+      tools.respondWith(treeBody);
+      const input = tools.configs['get-continuous-profiling-merge'].inputSchema.parse({
+        ...appArgs,
+        profile_type: 'alloc_space',
+        from: 1700000000,
+        to: 1700003600,
+        runtime_version: ['8.4'],
+        runtime_version_mode: '-1',
+      });
+
+      await tools.callbacks['get-continuous-profiling-merge'](input);
+
+      const url = tools.requestedUrl();
+      expect(url.pathname).toBe(
+        '/projects/abcdefghijklm/environments/main/continuous-profiling/app/app/merge'
+      );
+      expect(url.searchParams.get('profile_type')).toBe('alloc_space');
+      expect(url.searchParams.get('from')).toBe('1700000000');
+      expect(url.searchParams.get('to')).toBe('1700003600');
+      expect(url.searchParams.getAll('runtime_version[]')).toEqual(['8.4']);
+      expect(url.searchParams.get('runtime_version_mode')).toBe('-1');
+    });
+
     it('returns 20 functions when limit is not given', async () => {
       const names = ['root', ...Array.from({ length: 25 }, (_, i) => frame(`F${i}`, 'f.php', i))];
       // Each function is one child of the root with a self of 1, in the "single" format.
