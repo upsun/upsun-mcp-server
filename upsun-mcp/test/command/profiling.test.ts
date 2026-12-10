@@ -119,6 +119,35 @@ describe('Profiling Command Module', () => {
       expect(url.searchParams.has('languages[mode]')).toBe(false);
     });
 
+    it('sends each paging, sort and profile filter under its query parameter', async () => {
+      tools.respondWith(profilesBody);
+
+      // Distinct values, so that two swapped arguments of one type fail the test.
+      await tools.callbacks['list-environment-profiles']({
+        ...env,
+        limit: 7,
+        items_per_page: 3,
+        url: '/checkout',
+        is_auto: true,
+        is_public: 'false',
+        sort_by: 'wt',
+        sort_order: 'asc',
+        status_code: 64,
+      });
+
+      const params = Object.fromEntries(tools.requestedUrl().searchParams);
+      expect(params).toEqual({
+        limit: '7',
+        items_per_page: '3',
+        url: '/checkout',
+        is_auto: 'true',
+        is_public: 'false',
+        sort_by: 'wt',
+        sort_order: 'asc',
+        status_code: '64',
+      });
+    });
+
     it('refuses a date that is not an ISO 8601 date-time', () => {
       const schema = tools.configs['list-environment-profiles'].inputSchema;
 

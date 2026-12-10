@@ -241,6 +241,18 @@ describe('Continuous Profiling Command Module', () => {
       expect(result.coverage).toBe(0.53);
     });
 
+    it('returns 20 functions when limit is not given', async () => {
+      const names = ['root', ...Array.from({ length: 25 }, (_, i) => frame(`F${i}`, 'f.php', i))];
+      // Each function is one child of the root with a self of 1, in the "single" format.
+      const children = Array.from({ length: 25 }, (_, i) => [0, 1, 1, i + 1]).flat();
+      tools.respondWith(mergeBody(names, [[0, 25, 0, 0], children], 25));
+
+      const result = parsedText(await tools.callbacks['get-continuous-profiling-merge'](appArgs));
+
+      expect(result.functions).toHaveLength(20);
+      expect(result.coverage).toBe(0.8);
+    });
+
     it('returns the DOT text with out "dot"', async () => {
       tools.respondWith('digraph "cpu" { N1 -> N2 }');
 
