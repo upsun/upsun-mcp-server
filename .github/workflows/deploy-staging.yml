@@ -16,7 +16,7 @@ concurrency:
 
 env:
   UPSUN_PROJECT: tkizmoe6el7jw
-  UPSUN_CLI_VERSION: 5.19.0
+  UPSUN_CLI_IMAGE: ghcr.io/upsun/cli:v5.19.0
 
 jobs:
   deploy:
@@ -33,15 +33,26 @@ jobs:
           # Upsun refuses a push from a shallow clone.
           fetch-depth: 0
 
-      - name: Install the Upsun CLI
+      # The script needs gh and bash, which the image lacks, so only the CLI runs in it.
+      - name: Put the Upsun CLI image on the PATH
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/upsun/cli/v${UPSUN_CLI_VERSION}/installer.sh" \
-            | VERSION="$UPSUN_CLI_VERSION" INSTALL_DIR="$HOME/.local/bin" bash
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          docker pull --quiet "$UPSUN_CLI_IMAGE"
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/upsun" <<'SH'
+          #!/bin/sh
+          # The image runs as root, so git must trust the runner-owned checkout.
+          exec docker run --rm -v "$PWD:$PWD" -w "$PWD" \
+            -e UPSUN_CLI_TOKEN -e UPSUN_CLI_NO_INTERACTION \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$PWD" \
+            "$UPSUN_CLI_IMAGE" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/bin/upsun"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Push to staging
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSUN_CLI_TOKEN: ${{ secrets.UPSUN_CLI_TOKEN }}
+          # Upsun (production) API token of a machine user that can only push to the staging environment.
+          UPSUN_CLI_TOKEN: ${{ secrets.STAGING_UPSUN_TOKEN }}
           UPSUN_CLI_NO_INTERACTION: '1'
         run: .github/scripts/deploy-staging.sh
