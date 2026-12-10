@@ -7,8 +7,8 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
   const { projectId, environmentName } = config;
   const env = { project_id: projectId, environment_name: environmentName };
 
-  // A failed list call leaves its value unset: the list tool's own case reports the error,
-  // and the cases that need the value are skipped with the reason.
+  // A failed list call leaves its value unset, so the file still loads: the list tool's own case
+  // reports the error, and describeReadTools fails or skips the cases that need the value.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const read = (tool: string, args: Record<string, unknown>): Promise<any> =>
     session.callJson(tool, args).catch(() => undefined);
