@@ -45,7 +45,7 @@ jobs:
     
     strategy:
       matrix:
-        # Node.js versions to test [Maintenance LTS, Active LTS, Current]
+        # Supported Node.js release lines: 22 and 24 (Maintenance LTS), 26 (Active LTS)
         node-version: ['22.x', '24.x', '26.x']
 
     steps:
