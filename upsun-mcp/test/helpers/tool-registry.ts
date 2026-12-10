@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals';
 import { Configuration } from 'upsun-sdk-node';
-import { McpAdapter } from '../../src/core/adapter';
+import { McpAdapter } from '../../src/core/adapter.js';
 
 export const BASE_PATH = 'https://api.example.test';
 
