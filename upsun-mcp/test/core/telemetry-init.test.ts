@@ -81,6 +81,30 @@ describe('Telemetry Initialization Paths', () => {
       await shutdownTelemetry();
     });
 
+    // Resource detection must not replace the configured instance id with a random UUID.
+    it('should export spans with the configured service instance id', async () => {
+      process.env.OTEL_ENABLED = 'true';
+      process.env.OTEL_EXPORTER_TYPE = 'console';
+      process.env.OTEL_SAMPLING_RATE = '1';
+      process.env.OTEL_SERVICE_INSTANCE_ID = 'configured-instance';
+      // The global tracer provider outlives jest.resetModules(); drop the one an earlier test registered.
+      (await import('@opentelemetry/api')).trace.disable();
+
+      const { initTelemetry, getTracer, shutdownTelemetry } =
+        await import('../../src/core/telemetry.js');
+
+      await initTelemetry();
+      const span = getTracer('test-component').startSpan('resource-check') as unknown as {
+        resource: { attributes: Record<string, unknown> };
+        end(): void;
+      };
+      span.end();
+
+      expect(span.resource.attributes['service.instance.id']).toBe('configured-instance');
+
+      await shutdownTelemetry();
+    });
+
     it('should initialize with custom sampling rate', async () => {
       process.env.OTEL_ENABLED = 'true';
       process.env.OTEL_SAMPLING_RATE = '0.5';
