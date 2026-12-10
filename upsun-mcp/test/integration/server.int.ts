@@ -3,6 +3,7 @@ import { DERIVED_BAD_TOKENS, postInitialize } from '../shared/mcp.js';
 import { describeReadTools } from '../shared/readTools.js';
 import { useHarness } from './helpers/harness.js';
 import { SEED } from './helpers/mockApi.js';
+import { BLACKFIRE_TRANSACTION, CONPROF_APP, PROFILE_UUID } from './helpers/observability.js';
 
 const h = useHarness();
 
@@ -81,4 +82,73 @@ describeReadTools(() => h.session, {
   backupId: SEED.backupId,
   certificateId: SEED.certificateId,
   domainName: SEED.domainName,
+  service: 'app',
+  transaction: BLACKFIRE_TRANSACTION,
+  profileUuid: PROFILE_UUID,
+  profilingApp: CONPROF_APP,
+});
+
+describe('Observability results of the mock', () => {
+  const env = { project_id: SEED.projectId, environment_name: SEED.environmentName };
+  const range = { ...env, from: 1_793_000_000, to: 1_793_003_600 };
+  const conprof = { ...env, app: CONPROF_APP, profile_type: 'cpu' };
+
+  it('get-environment-observability lists the tools that the entrypoint links to', async () => {
+    expect(await h.session.callJson('get-environment-observability', env)).toMatchObject({
+      services: ['app'],
+      available_tools: [
+        'get-environment-http-breakdown',
+        'get-environment-resources',
+        'get-environment-server-metrics',
+        'get-environment-transactions',
+        'get-environment-top-spans',
+        'list-continuous-profiling-apps',
+      ],
+    });
+  });
+
+  it('get-environment-transactions drops the links', async () => {
+    expect(await h.session.callJson('get-environment-transactions', range)).toEqual({
+      transactions: { data: [{ transaction: BLACKFIRE_TRANSACTION, impact: 0.42 }] },
+    });
+  });
+
+  it('list-environment-profiles gives the Blackfire URL of each profile', async () => {
+    const result = await h.session.callJson('list-environment-profiles', {
+      ...env,
+      transaction: BLACKFIRE_TRANSACTION,
+      start_date: '2026-11-01T00:00:00Z',
+    });
+    expect(result).toMatchObject({
+      profiles: [{ uuid: PROFILE_UUID, blackfire_url: expect.stringContaining(PROFILE_UUID) }],
+    });
+  });
+
+  it('get-environment-profile-recommendations names the profile', async () => {
+    expect(await h.session.callJson('get-environment-profile-recommendations', env)).toMatchObject({
+      recommendations: [{ profile_uuid: PROFILE_UUID }],
+    });
+  });
+
+  it('list-continuous-profiling-apps lists the applications', async () => {
+    const result = await h.session.callJson('list-continuous-profiling-apps', env);
+    expect(Object.keys(result.applications)).toEqual([CONPROF_APP]);
+  });
+
+  it('get-continuous-profiling-merge returns the functions with their lines', async () => {
+    expect(await h.session.callJson('get-continuous-profiling-merge', conprof)).toEqual({
+      units: 'nanoseconds',
+      total: 100,
+      coverage: 1,
+      functions: [
+        {
+          name: 'App\\Kernel::handle',
+          filename: '/app/src/Kernel.php',
+          self: 90,
+          total: 90,
+          lines: [{ line: 42, self: 90 }],
+        },
+      ],
+    });
+  });
 });

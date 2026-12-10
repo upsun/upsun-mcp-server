@@ -12,14 +12,38 @@ export interface Fixture {
   backupId?: string;
   certificateId?: string;
   domainName?: string;
+  /** A service name from get-environment-observability. */
+  service?: string;
+  /** A transaction name from get-environment-transactions. */
+  transaction?: string;
+  profileUuid?: string;
+  /** An application name from list-continuous-profiling-apps. */
+  profilingApp?: string;
 }
 
 /** A fixture value that a case can need. */
 export type FixtureKey =
-  'organizationId' | 'primaryRoute' | 'activityId' | 'backupId' | 'certificateId' | 'domainName';
+  | 'organizationId'
+  | 'primaryRoute'
+  | 'activityId'
+  | 'backupId'
+  | 'certificateId'
+  | 'domainName'
+  | 'service'
+  | 'transaction'
+  | 'profileUuid'
+  | 'profilingApp';
 
 // A fixture project may have none of these; a case that needs another missing value fails.
-const OPTIONAL_KEYS: FixtureKey[] = ['backupId', 'certificateId', 'domainName'];
+const OPTIONAL_KEYS: FixtureKey[] = [
+  'backupId',
+  'certificateId',
+  'domainName',
+  'service',
+  'transaction',
+  'profileUuid',
+  'profilingApp',
+];
 
 interface ToolCase {
   /** Test name; defaults to the tool name. */
@@ -27,8 +51,8 @@ interface ToolCase {
   tool: string;
   args: (f: Fixture) => Record<string, unknown>;
   needs?: FixtureKey;
-  /** The case reads environment logs, which some targets cannot serve. */
-  logs?: boolean;
+  /** The case reads the Observability API, which some regions cannot serve. */
+  observability?: boolean;
   /** Checks on the tool text, after the call succeeded. */
   check?: (text: string, f: Fixture) => void;
 }
@@ -41,6 +65,12 @@ const lastHour = (): Record<string, unknown> => {
   const now = Math.floor(Date.now() / 1000);
   return { from: now - 3600, to: now };
 };
+const lastWeek = (): string => new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+const conprof = (f: Fixture): Record<string, unknown> => ({
+  ...env(f),
+  app: f.profilingApp,
+  profile_type: 'cpu',
+});
 const json = (text: string): unknown => JSON.parse(text);
 
 /**
@@ -145,13 +175,90 @@ const CASES: ToolCase[] = [
     check: (text, f) => expect(text).toContain(f.certificateId),
   },
 
-  { tool: 'get-environment-log-overview', args: f => ({ ...env(f), ...lastHour() }), logs: true },
-  { tool: 'query-environment-log', args: f => ({ ...env(f), ...lastHour() }), logs: true },
+  {
+    tool: 'get-environment-log-overview',
+    args: f => ({ ...env(f), ...lastHour() }),
+    observability: true,
+  },
+  { tool: 'query-environment-log', args: f => ({ ...env(f), ...lastHour() }), observability: true },
+  {
+    tool: 'get-environment-observability',
+    args: env,
+    observability: true,
+    check: text => expect(json(text)).toHaveProperty('available_tools'),
+  },
+  {
+    tool: 'get-environment-http-breakdown',
+    args: f => ({ ...env(f), ...lastHour(), kind: 'user_agents' }),
+    observability: true,
+  },
+  {
+    tool: 'get-environment-resources',
+    args: f => ({ ...env(f), ...lastHour(), view: 'service', service: f.service }),
+    needs: 'service',
+    observability: true,
+  },
+  {
+    tool: 'get-environment-server-metrics',
+    args: f => ({ ...env(f), ...lastHour(), view: 'global' }),
+    observability: true,
+  },
+  {
+    tool: 'get-environment-transactions',
+    args: f => ({ ...env(f), ...lastHour() }),
+    observability: true,
+  },
+  {
+    tool: 'get-environment-top-spans',
+    args: f => ({ ...env(f), ...lastHour(), transaction: f.transaction }),
+    needs: 'transaction',
+    observability: true,
+  },
+  {
+    tool: 'list-environment-profiles',
+    args: f => ({ ...env(f), transaction: f.transaction, start_date: lastWeek() }),
+    needs: 'transaction',
+    observability: true,
+  },
+  { tool: 'get-environment-profile-recommendations', args: env, observability: true },
+  {
+    tool: 'get-environment-profile',
+    args: f => ({ ...env(f), uuid: f.profileUuid, view: 'graph' }),
+    needs: 'profileUuid',
+    observability: true,
+  },
+  { tool: 'list-continuous-profiling-apps', args: env, observability: true },
+  {
+    tool: 'get-continuous-profiling-filters',
+    args: conprof,
+    needs: 'profilingApp',
+    observability: true,
+  },
+  {
+    tool: 'get-continuous-profiling-timeline',
+    args: conprof,
+    needs: 'profilingApp',
+    observability: true,
+  },
+  {
+    tool: 'get-continuous-profiling-merge',
+    args: conprof,
+    needs: 'profilingApp',
+    observability: true,
+  },
+  {
+    name: 'get-continuous-profiling-merge with out "dot"',
+    tool: 'get-continuous-profiling-merge',
+    args: f => ({ ...conprof(f), out: 'dot' }),
+    needs: 'profilingApp',
+    observability: true,
+    check: text => expect(text).toContain('digraph'),
+  },
 ];
 
 export interface ReadToolOptions {
-  /** When set, the log cases are skipped with this reason. */
-  skipLogs?: string;
+  /** When set, the Observability cases are skipped with this reason. */
+  skipObservability?: string;
 }
 
 /**
@@ -179,8 +286,8 @@ export function describeReadTools(
         }
         continue;
       }
-      if (c.logs && options.skipLogs) {
-        it.skip(`${name} (skipped: ${options.skipLogs})`, () => {});
+      if (c.observability && options.skipObservability) {
+        it.skip(`${name} (skipped: ${options.skipObservability})`, () => {});
         continue;
       }
       it(name, async () => {

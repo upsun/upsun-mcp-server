@@ -21,8 +21,8 @@ export interface E2eConfig {
   cli: string;
   projectId: string;
   environmentName: string;
-  /** Regions without an observability pipeline answer 404 to the log tools. */
-  skipLogs: boolean;
+  /** Regions without an observability pipeline answer 404 to the log and Observability tools. */
+  skipObservability: boolean;
 }
 
 function required(name: string, hint: string): string {
@@ -52,6 +52,6 @@ export function loadConfig(): E2eConfig {
       'Set it to a fixture project ID; `npm run test:e2e:setup` creates one on staging.'
     ),
     environmentName: process.env.MCP_E2E_ENVIRONMENT || 'main',
-    skipLogs: process.env.MCP_E2E_SKIP_LOGS === '1',
+    skipObservability: process.env.MCP_E2E_SKIP_OBSERVABILITY === '1',
   };
 }

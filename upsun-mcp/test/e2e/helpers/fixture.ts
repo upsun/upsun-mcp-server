@@ -13,14 +13,38 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
   const read = (tool: string, args: Record<string, unknown>): Promise<any> =>
     session.callJson(tool, args).catch(() => undefined);
 
-  const [project, routes, activities, backups, certificates, domains] = await Promise.all([
+  const now = Math.floor(Date.now() / 1000);
+  const lastDay = { ...env, from: now - 24 * 3600, to: now };
+
+  const [
+    project,
+    routes,
+    activities,
+    backups,
+    certificates,
+    domains,
+    observability,
+    transactions,
+    profilingApps,
+  ] = await Promise.all([
     read('info-project', { project_id: projectId }),
     read('list-route', env),
     read('list-activity', { ...env, type: ['environment.push'] }),
     read('list-backup', env),
     read('list-certificate', { project_id: projectId }),
     read('list-domain', { project_id: projectId }),
+    read('get-environment-observability', env),
+    read('get-environment-transactions', lastDay),
+    read('list-continuous-profiling-apps', env),
   ]);
+  const transaction: string | undefined = transactions?.transactions?.data?.[0]?.transaction;
+  const profiles = transaction
+    ? await read('list-environment-profiles', {
+        ...env,
+        transaction,
+        start_date: new Date((now - 7 * 24 * 3600) * 1000).toISOString(),
+      })
+    : undefined;
 
   // get-activity-log needs a log: a finished push has build output, other types can have none.
   const activity = activities?.find(
@@ -40,5 +64,9 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     backupId: backups?.[0]?.id,
     certificateId: certificates?.[0]?.id,
     domainName: domains?.[0]?.name,
+    service: observability?.services?.[0],
+    transaction,
+    profileUuid: profiles?.profiles?.[0]?.uuid,
+    profilingApp: Object.keys(profilingApps?.applications ?? {})[0],
   };
 }
