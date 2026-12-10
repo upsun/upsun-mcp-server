@@ -899,8 +899,12 @@ machine; the access token comes from the Upsun CLI and is never printed.
 | `production` | `https://mcp.upsun.com` | `upsun auth:token` | [Upsun CLI](https://github.com/upsun/cli#install) |
 
 The suite reads a fixture project: a deployed environment of an organization, with a primary route and at least one
-complete push activity. The cases that need these values fail when the suite cannot read them. Backups, certificates
-and domains are optional; the cases that need them are skipped, with the reason, when the project has none. Staging accounts are reset every week, so create the staging fixture again when it is gone:
+complete push activity. The cases that need these values fail when the suite cannot read them. Some values are
+optional: backups, certificates, domains, and the Observability values (a service, a transaction, a profile, and a
+continuous profiling app). When the suite cannot read one, it skips the cases that need it and gives the reason. A
+skipped case did not check its tool: read the list of skipped cases after each run. The fixture that
+`npm run test:e2e:setup` makes gets no traffic, so it has no transaction or profile. Staging accounts are reset every
+week, so create the staging fixture again when it is gone:
 
 ```bash
 cd upsun-mcp
@@ -924,7 +928,7 @@ MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 | `MCP_E2E_URL` | from the target | Server URL, without `/mcp` |
 | `MCP_E2E_AUTH_URL` | from the target | Expected authorization server |
 | `MCP_E2E_CLI` | from the target | CLI that prints the token |
-| `MCP_E2E_SKIP_OBSERVABILITY` | unset | `1` skips the log, Observability and profiling tools. Set it on staging: staging has no observability pipeline. |
+| `MCP_E2E_SKIP_OBSERVABILITY` | unset | `1` skips the log, Observability and profiling tools. Set it on staging, where the Observability and profiling endpoints fail. |
 
 The end-to-end and integration suites run the same read-tool cases: to cover a new read tool or a fixed bug, add a
 row to `CASES` in `test/shared/readTools.ts`. Both suites fail while a tool of `tools/list` has no row. The mock
