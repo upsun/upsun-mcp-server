@@ -42,7 +42,7 @@ You don't need to install or run anything locally unless you're developing or cu
 - **cancel-activity**: Cancel a running or pending activity
 - **get-activity**: Get the details of an activity
 - **get-activity-log**: Get the log of an activity, such as a deployment
-- **list-activity**: List the activities of a project
+- **list-activity**: List the activities of a project. Filter with `environment_name` and `type`, and page with `count` and `starts_at` (the `created_at` of the last activity of the previous page).
 - **get-environment-log-overview**: Get the log severity counts per time slot of an environment
 - **query-environment-log**: Get the log entries of an environment, 100 per page. Use `_cursor` as `cursor` to get the next page.
 

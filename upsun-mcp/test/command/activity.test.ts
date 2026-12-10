@@ -10,6 +10,7 @@ import {
   readActivityLog,
   registerActivity,
 } from '../../src/command/activity';
+import { z } from 'zod';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 // Mock the logger module
@@ -26,7 +27,6 @@ jest.mock('../../src/core/logger', () => ({
 
 // Mock the Upsun client
 const mockActivitiesApi = {
-  list: jest.fn(),
   get: jest.fn(),
   cancel: jest.fn(),
 };
@@ -135,7 +135,6 @@ describe('Activity Command Module', () => {
       });
 
     // Setup default mock responses
-    mockClient.activities.list.mockResolvedValue(mockActivityList);
     mockClient.activities.get.mockResolvedValue(mockActivity);
     mockClient.activities.cancel.mockResolvedValue(mockCancelResult);
   });
@@ -187,7 +186,9 @@ describe('Activity Command Module', () => {
         'list-activity',
         {
           annotations: { readOnlyHint: true },
-          description: 'List all activities of upsun project',
+          description:
+            'List the activities of an Upsun project or of one of its environments. ' +
+            'Filter by type, and page with count and starts_at.',
           inputSchema: expect.any(Object),
         },
         expect.any(Function),
@@ -298,62 +299,116 @@ describe('Activity Command Module', () => {
   });
 
   describe('list-activity tool', () => {
+    const jsonResponse = (body: unknown, status = 200): globalThis.Response =>
+      new globalThis.Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const requestUrl = (): URL => new URL(fetchMock.mock.calls[0][0]);
+
     beforeEach(() => {
       registerActivity(mockAdapter);
+      fetchMock.mockImplementation(async () => jsonResponse(mockActivityList));
     });
 
-    it('should return the full raw list with full:true', async () => {
-      const callback = toolCallbacks['list-activity'];
-      const params = {
+    it('should call the project activities route with no query when only project_id is given', async () => {
+      const result = await toolCallbacks['list-activity']({ project_id: 'test-project-13' });
+
+      expect(fetchMock.mock.calls[0][0]).toBe(`${BASE_PATH}/projects/test-project-13/activities`);
+      expect(result).toEqual({
+        content: [{ type: 'text', text: JSON.stringify(mockActivityList, null, 2) }],
+      });
+    });
+
+    // Without full, lean() drops the HAL _links of each activity.
+    it('should return the lean list by default and the raw list with full:true', async () => {
+      const withLinks = [{ ...mockActivity, _links: { self: { href: '/a' } } }];
+      fetchMock.mockImplementation(async () => jsonResponse(withLinks));
+
+      const lean = await toolCallbacks['list-activity']({ project_id: 'test-project-13' });
+      const full = await toolCallbacks['list-activity']({
         project_id: 'test-project-13',
         full: true,
-      };
-
-      const result = await callback(params);
-
-      expect(mockClient.activities.list).toHaveBeenCalledWith('test-project-13');
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(mockActivityList, null, 2),
-          },
-        ],
       });
+
+      expect(JSON.parse(lean.content[0].text)).toEqual([mockActivity]);
+      expect(JSON.parse(full.content[0].text)).toEqual(withLinks);
     });
 
-    it('should handle empty activity list', async () => {
-      const callback = toolCallbacks['list-activity'];
-      mockClient.activities.list.mockResolvedValue([]);
-
-      const params = {
+    it('should call the environment activities route when environment_name is given', async () => {
+      await toolCallbacks['list-activity']({
         project_id: 'test-project-13',
-      };
-
-      const result = await callback(params);
-
-      expect(mockClient.activities.list).toHaveBeenCalledWith('test-project-13');
-      expect(result).toEqual({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify([], null, 2),
-          },
-        ],
+        environment_name: 'feature/x',
       });
+
+      expect(requestUrl().pathname).toBe(
+        '/projects/test-project-13/environments/feature%2Fx/activities'
+      );
     });
 
-    it('should handle list activities errors', async () => {
-      const callback = toolCallbacks['list-activity'];
-      const errorMessage = 'Project not found';
-      mockClient.activities.list.mockRejectedValue(new Error(errorMessage));
+    it('should send one type key per value', async () => {
+      await toolCallbacks['list-activity']({
+        project_id: 'test-project-13',
+        type: ['environment.push', 'environment.deploy'],
+      });
 
-      const params = {
-        project_id: 'invalid-project',
-      };
+      expect(requestUrl().searchParams.getAll('type')).toEqual([
+        'environment.push',
+        'environment.deploy',
+      ]);
+    });
 
-      await expect(callback(params)).rejects.toThrow(errorMessage);
-      expect(mockClient.activities.list).toHaveBeenCalledWith('invalid-project');
+    // The SDK would send an empty list as `type=`, a filter on the empty string.
+    it('should send no type key for an empty type list', async () => {
+      await toolCallbacks['list-activity']({ project_id: 'test-project-13', type: [] });
+
+      expect(requestUrl().search).toBe('');
+    });
+
+    it('should send count as given, also 0', async () => {
+      await toolCallbacks['list-activity']({ project_id: 'test-project-13', count: 0 });
+
+      expect(requestUrl().searchParams.get('count')).toBe('0');
+    });
+
+    it('should send starts_at as given', async () => {
+      await toolCallbacks['list-activity']({
+        project_id: 'test-project-13',
+        starts_at: '2026-12-08T10:00:00.123456+00:00',
+      });
+
+      expect(requestUrl().searchParams.get('starts_at')).toBe('2026-12-08T10:00:00.123456+00:00');
+    });
+
+    it('should send the bearer token in the Authorization header', async () => {
+      await toolCallbacks['list-activity']({ project_id: 'test-project-13' });
+
+      const [, init] = fetchMock.mock.calls[0];
+      expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer test-token');
+    });
+
+    it('should throw a ResponseError when the environment does not exist', async () => {
+      fetchMock.mockImplementation(async () => jsonResponse({ message: 'Not found' }, 404));
+
+      const error = await toolCallbacks['list-activity']({
+        project_id: 'test-project-13',
+        environment_name: 'missing',
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ResponseError);
+      expect((error as ResponseError).response.status).toBe(404);
+    });
+
+    it('should reject a negative or fractional count in the input schema', () => {
+      const [, config] = (mockAdapter.server.registerTool as unknown as jest.Mock).mock.calls.find(
+        ([name]) => name === 'list-activity'
+      ) as [string, { inputSchema: z.ZodRawShape }];
+      const schema = z.object(config.inputSchema);
+
+      expect(schema.safeParse({ project_id: 'abcdefghijklm', count: -1 }).success).toBe(false);
+      expect(schema.safeParse({ project_id: 'abcdefghijklm', count: 1.5 }).success).toBe(false);
+      expect(schema.safeParse({ project_id: 'abcdefghijklm', count: 0 }).success).toBe(true);
     });
   });
 
