@@ -1,21 +1,8 @@
+import type { McpSession } from '../../shared/mcp.js';
+import type { Fixture } from '../../shared/readTools.js';
 import type { E2eConfig } from './config.js';
-import type { McpSession } from './mcp.js';
 
-/** IDs read from the fixture project through the list tools, to feed the get tools. */
-export interface Fixture {
-  organizationId?: string;
-  projectId: string;
-  environmentName: string;
-  activityId?: string;
-  backupId?: string;
-  certificateId?: string;
-  domainName?: string;
-}
-
-/** A fixture value that a case can need; the case is skipped when the value is missing. */
-export type FixtureKey =
-  'organizationId' | 'activityId' | 'backupId' | 'certificateId' | 'domainName';
-
+/** Reads the IDs of the fixture project through the list tools. */
 export async function resolveFixture(session: McpSession, config: E2eConfig): Promise<Fixture> {
   const { projectId, environmentName } = config;
   const env = { project_id: projectId, environment_name: environmentName };
@@ -26,8 +13,9 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
   const read = (tool: string, args: Record<string, unknown>): Promise<any> =>
     session.callJson(tool, args).catch(() => undefined);
 
-  const [project, activities, backups, certificates, domains] = await Promise.all([
+  const [project, routes, activities, backups, certificates, domains] = await Promise.all([
     read('info-project', { project_id: projectId }),
+    read('list-route', env),
     read('list-activity', { project_id: projectId }),
     read('list-backup', env),
     read('list-certificate', { project_id: projectId }),
@@ -39,11 +27,15 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     (item: { type: string; state: string }) =>
       item.type === 'environment.push' && item.state === 'complete'
   );
+  const primaryRoute = Object.entries(routes ?? {}).find(
+    ([, route]) => (route as { primary?: boolean }).primary
+  )?.[0];
 
   return {
     organizationId: project?.organization,
     projectId,
     environmentName,
+    primaryRoute,
     activityId: activity?.id,
     backupId: backups?.[0]?.id,
     certificateId: certificates?.[0]?.id,

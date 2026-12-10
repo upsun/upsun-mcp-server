@@ -926,8 +926,9 @@ MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 | `MCP_E2E_CLI` | from the target | CLI that prints the token |
 | `MCP_E2E_SKIP_LOGS` | unset | `1` skips the log tools, for regions without an observability pipeline |
 
-To cover a new read tool or a fixed bug, add a row to `CASES` in `test/e2e/tools.e2e.ts`. The suite fails while a
-tool of `tools/list` has no row.
+The end-to-end and integration suites run the same read-tool cases: to cover a new read tool or a fixed bug, add a
+row to `CASES` in `test/shared/readTools.ts`. Both suites fail while a tool of `tools/list` has no row. The mock
+seed data must then give the values that the row needs.
 
 ### Debugging
 
