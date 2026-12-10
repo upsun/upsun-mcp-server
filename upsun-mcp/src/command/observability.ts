@@ -74,6 +74,8 @@ const environmentShape = {
 
 /** Maps the `_links` keys of the entrypoint to the tool that reads them, in tool order. */
 const LINK_TOOLS: { tool: string; prefix?: string; keys?: string[] }[] = [
+  { tool: 'get-environment-log-overview', keys: ['logs_overview'] },
+  { tool: 'query-environment-log', keys: ['logs_query'] },
   { tool: 'get-environment-http-breakdown', prefix: 'http_metrics_timeline_' },
   { tool: 'get-environment-resources', prefix: 'resources_' },
   {
@@ -81,6 +83,8 @@ const LINK_TOOLS: { tool: string; prefix?: string; keys?: string[] }[] = [
     keys: ['blackfire_server_global', 'blackfire_php_server_caches'],
   },
   { tool: 'get-environment-transactions', keys: ['blackfire_server_transactions_breakdown'] },
+  // Top spans come from the same transaction data, which has no link of its own.
+  { tool: 'get-environment-top-spans', keys: ['blackfire_server_transactions_breakdown'] },
   { tool: 'list-continuous-profiling-apps', prefix: 'conprof_' },
 ];
 
@@ -294,7 +298,10 @@ export function registerObservability(adapter: McpAdapter): void {
       description:
         'Get the Observability entrypoint of an environment: the data retention, `services` ' +
         '(the `service` values of get-environment-resources), and `available_tools` (the ' +
-        'Observability tools that have data for this environment). Call it first.',
+        'Observability tools that have data for this environment). Call it first. ' +
+        '`available_tools` never lists the Blackfire profile tools (list-environment-profiles, ' +
+        'get-environment-profile-recommendations, get-environment-profile): the entrypoint has ' +
+        'no link for them.',
       inputSchema: z.object({ ...environmentShape, full: Schema.full() }),
     },
     ToolWrapper.trace('get-environment-observability', async input => {

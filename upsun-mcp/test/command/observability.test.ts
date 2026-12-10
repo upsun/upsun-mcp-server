@@ -29,6 +29,7 @@ const entrypointBody = {
     conprof_timeline: href('/cp/t'),
     resources_by_service: { app: href('/r/app'), database: href('/r/db') },
     resources_overview: href('/r/o'),
+    logs_overview: href('/logs/overview'),
     logs_query: href('/logs'),
     http_metrics_edge_timeline: href('/edge'),
     blackfire_php_server_caches: href('/caches'),
@@ -90,8 +91,10 @@ describe('Observability Command Module', () => {
       expect(result).toEqual({
         ...data,
         services: ['app', 'database'],
-        // In tool order, one name per tool; logs_* and http_metrics_edge_* have no tool here.
+        // In tool order, one name per tool; http_metrics_edge_* has no tool.
         available_tools: [
+          'get-environment-log-overview',
+          'query-environment-log',
           'get-environment-http-breakdown',
           'get-environment-resources',
           'get-environment-server-metrics',

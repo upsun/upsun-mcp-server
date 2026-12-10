@@ -180,6 +180,7 @@ const CASES: ToolCase[] = [
           'get-environment-resources',
           'get-environment-server-metrics',
           'get-environment-transactions',
+          'get-environment-top-spans',
           'list-continuous-profiling-apps',
         ],
       }),
