@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
-import { handleLogs } from './observability.js';
+import { handleLogs, handleObservabilityRead } from './observability.js';
 
 /**
  * Seed data, shaped like real API responses. IDs have their real formats and lengths, so that
@@ -310,6 +310,24 @@ export class MockApi {
         'content-type': status === 200 ? 'application/json' : 'application/problem+json',
       });
       res.end(JSON.stringify(body));
+      return;
+    }
+
+    const observability = path.match(
+      new RegExp(
+        `^/projects/${SEED.projectId}/environments/${SEED.environmentName}(/(?:observability|continuous-profiling).*)$`
+      )
+    );
+    if (method === 'GET' && observability) {
+      const result = handleObservabilityRead(
+        observability[1],
+        new URL(req.url ?? '/', this.url).searchParams
+      );
+      if (!result) {
+        return notFound(res);
+      }
+      res.writeHead(200, { 'content-type': result.contentType });
+      res.end(result.body);
       return;
     }
 

@@ -16,10 +16,13 @@ import {
   registerActivity,
   registerBackup,
   registerCertificate,
+  registerContinuousProfiling,
   registerDomain,
   registerEnvironment,
   registerLog,
+  registerObservability,
   registerOrganization,
+  registerProfiling,
   registerProject,
   registerRoute,
   registerSshKey,
@@ -85,6 +88,9 @@ export class UpsunMcpServer implements McpAdapter {
     registerDomain(this);
     registerEnvironment(this);
     registerLog(this);
+    registerObservability(this);
+    registerProfiling(this);
+    registerContinuousProfiling(this);
     registerOrganization(this);
     registerProject(this);
     registerRoute(this);

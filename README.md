@@ -43,8 +43,23 @@ You don't need to install or run anything locally unless you're developing or cu
 - **get-activity**: Get the details of an activity
 - **get-activity-log**: Get the log of an activity, such as a deployment
 - **list-activity**: List the activities of a project. Filter with `environment_name` and `type`, and page with `count` and `starts_at` (the `created_at` of the last activity of the previous page).
+
+### 🔭 Observability
+- **get-environment-observability**: Get the Observability entrypoint of an environment, with `services` and `available_tools`. Call it first.
 - **get-environment-log-overview**: Get the log severity counts per time slot of an environment
 - **query-environment-log**: Get the log entries of an environment, 100 per page. Use `_cursor` as `cursor` to get the next page.
+- **get-environment-http-breakdown**: Get the HTTP traffic of an environment, grouped by URL, IP or user agent
+- **get-environment-resources**: Get the resources (CPU, memory, disk, pressure) of an environment or of one service
+- **get-environment-server-metrics**: Get the Blackfire server metrics or the PHP caches of an environment
+- **get-environment-transactions**: Get the Blackfire transactions of an environment with their cost
+- **get-environment-top-spans**: Get the Blackfire spans with the highest cost, for all transactions or one `transaction`
+- **list-environment-profiles**: List the Blackfire profiles of an environment, with `blackfire_url`. Use `page` and `pages` to get the next page.
+- **get-environment-profile-recommendations**: Get the Blackfire recommendations of an environment, each with its `profile_uuid`
+- **get-environment-profile**: Get one Blackfire profile: its summary, call graph, timeline or subprofiles
+- **list-continuous-profiling-apps**: List the applications that send continuous profiling data, with their profile types
+- **get-continuous-profiling-filters**: Get the filter values of the continuous profiling data of an application
+- **get-continuous-profiling-timeline**: Get the continuous profiling timeline of an application
+- **get-continuous-profiling-merge**: Get the functions with the highest cost in the merged profile of an application, with `coverage`, or the DOT call graph
 
 ### 🔐 Security & Access
 - **add-sshkey**: Add an SSH key to the Upsun account
