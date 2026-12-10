@@ -60,8 +60,9 @@ The server runs on an Upsun project with two environments:
   strategy, which needs the project's maintenance window to be set.
 - `staging`: a child of `main` at `https://mcp.upsun.plat.farm/`, with the
   staging Auth at `auth.upsun.plat.farm`. It uses automatic deployments. The
-  `Deploy staging` workflow pushes each commit of `main` to it after CI passes,
-  with the `UPSUN_CLI_TOKEN` repository secret. Staging is never paused.
+  `Deploy staging` workflow pushes the newest commit of `main` that passed CI
+  to it after each CI run of `main`, with the `UPSUN_CLI_TOKEN` repository
+  secret. Staging is never paused.
 
 1. Make sure that staging runs the release: the staging commit must be the
    release PR's merge commit or contain it. A `Deploy staging` run can be
