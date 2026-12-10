@@ -123,6 +123,28 @@ const CASES: ToolCase[] = [
   { tool: 'list-domain', args: { project_id: SEED.projectId } },
   { tool: 'get-domain', args: { project_id: SEED.projectId, domain_name: SEED.domainName } },
   { tool: 'list-activity', args: { project_id: SEED.projectId } },
+  {
+    name: 'list-activity of one environment with filters and paging',
+    tool: 'list-activity',
+    args: {
+      ...env,
+      type: ['environment.push', 'environment.deploy'],
+      count: 2,
+      starts_at: '2026-12-08T10:00:00+00:00',
+    },
+    check: () => {
+      const request = h.api.requests
+        .filter(
+          r =>
+            r.path === `/projects/${SEED.projectId}/environments/${SEED.environmentName}/activities`
+        )
+        .at(-1);
+      const query = new URLSearchParams(request?.query);
+      expect(query.getAll('type')).toEqual(['environment.push', 'environment.deploy']);
+      expect(query.get('count')).toBe('2');
+      expect(query.get('starts_at')).toBe('2026-12-08T10:00:00+00:00');
+    },
+  },
   { tool: 'get-activity', args: { project_id: SEED.projectId, activity_id: SEED.activityId } },
   {
     // AI-234: the log comes from the activity log stream.

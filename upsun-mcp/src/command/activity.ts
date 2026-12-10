@@ -7,7 +7,8 @@
  * debugging and monitoring purposes.
  */
 
-import { BaseAPI, Configuration } from 'upsun-sdk-node';
+import { BaseAPI, Configuration, HTTPQuery } from 'upsun-sdk-node';
+import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { createLogger } from '../core/logger.js';
 
@@ -29,16 +30,62 @@ export const ACTIVITY_LOG_INCOMPLETE_NOTE =
 
 type ActivityLogRecord = { _id: number; seal?: true; data?: { message?: string } };
 
+// BaseAPI.request does not add the bearer token: a direct request must set it.
+async function authorizationHeaders(configuration: Configuration): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  if (configuration.accessToken) {
+    const token = await configuration.accessToken('BearerAuth', []);
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
+
+type ActivityListFilters = {
+  environmentName?: string;
+  type?: string[];
+  count?: number;
+  startsAt?: string;
+};
+
+// SDK 0.8.0 sends no query parameter on the activity list routes.
+class ActivityListApi extends BaseAPI {
+  async list(projectId: string, filters: ActivityListFilters): Promise<unknown> {
+    const { environmentName, type, count, startsAt } = filters;
+    let path = `/projects/${encodeURIComponent(projectId)}`;
+    // An agent can send "" to mean no environment; it would build `environments//activities`.
+    if (environmentName) {
+      path += `/environments/${encodeURIComponent(environmentName)}`;
+    }
+    path += '/activities';
+
+    // The SDK sends an undefined value as "undefined" and an empty array as "type=".
+    const query: HTTPQuery = {};
+    if (type?.length) {
+      query.type = type;
+    }
+    if (count !== undefined) {
+      query.count = count;
+    }
+    if (startsAt !== undefined) {
+      query.starts_at = startsAt;
+    }
+
+    const response = await this.request({
+      path,
+      method: 'GET',
+      headers: await authorizationHeaders(this.configuration),
+      query,
+    });
+    return response.json();
+  }
+}
+
 // SDK 0.8.0 has no method for this endpoint, and activities.log() throws.
 class ActivityLogApi extends BaseAPI {
   async fetchLog(projectId: string, activityId: string): Promise<globalThis.Response> {
-    const headers: Record<string, string> = {};
-    if (this.configuration.accessToken) {
-      const token = await this.configuration.accessToken('BearerAuth', []);
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-    }
+    const headers = await authorizationHeaders(this.configuration);
     // The signal is never aborted after the headers: an abort would put the body in an error state.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ACTIVITY_LOG_HEADERS_TIMEOUT_MS);
@@ -189,7 +236,7 @@ export async function readActivityLog(
  * - cancel-activity: Cancels a running activity
  * - get-activity: Retrieves detailed information about an activity
  * - get-activity-log: Retrieves logs for a specific activity
- * - list-activity: Lists all activities for a project
+ * - list-activity: Lists the activities of a project or of one environment
  *
  * @param adapter - The MCP adapter instance to register tools with
  *
@@ -262,29 +309,63 @@ export function registerActivity(adapter: McpAdapter): void {
 
   /**
    * Tool: list-activity
-   * Lists all activities for a project.
-   *
-   * Returns an array of activities with basic information such as
-   * activity ID, type, status, and timestamps. Useful for monitoring
-   * project operations and deployment history.
+   * Lists the activities of a project, or of one of its environments.
    *
    * @param project_id - The project ID to list activities from
+   * @param environment_name - Optional environment to list activities from
+   * @param type - Optional activity types to keep
+   * @param count - Optional number of activities to return
+   * @param starts_at - Optional created_at of the last activity of the previous page
    */
   adapter.server.registerTool(
     'list-activity',
     {
       annotations: { readOnlyHint: true },
-      description: 'List all activities of upsun project',
+      description:
+        'List the activities of an Upsun project or of one of its environments. ' +
+        'Filter by type, and page with count and starts_at.',
       inputSchema: {
         project_id: Schema.projectId(),
+        environment_name: Schema.environmentName()
+          .optional()
+          .describe('List only the activities of this environment.'),
+        type: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Keep only the activities of these types, for example environment.push, ' +
+              'environment.deploy, environment.redeploy or environment.cron. ' +
+              'Reference: https://developer.upsun.com/docs/integrations/activity/reference'
+          ),
+        count: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('The number of activities to return. The API returns at most 25.'),
+        starts_at: z
+          .string()
+          .optional()
+          .describe(
+            'To get the next page, give the created_at value of the last activity of the ' +
+              'previous page. The response starts with that activity again.'
+          ),
         full: Schema.full(),
       },
     },
-    ToolWrapper.trace('list-activity', async ({ project_id, full }) => {
-      log.debug(`List Activities in Project ${project_id}`);
-      const result = await adapter.client.activities.list(project_id);
-      return Response.json(full ? result : lean(result));
-    })
+    ToolWrapper.trace(
+      'list-activity',
+      async ({ project_id, environment_name, type, count, starts_at, full }) => {
+        log.debug(`List Activities in Project ${project_id}`);
+        const result = await new ActivityListApi(adapter.client.apiConfig).list(project_id, {
+          environmentName: environment_name,
+          type,
+          count,
+          startsAt: starts_at,
+        });
+        return Response.json(full ? result : lean(result));
+      }
+    )
   );
 
   /**

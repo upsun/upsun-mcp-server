@@ -130,6 +130,7 @@ export class MockApi {
       ['GET', new RegExp(`^${e}$`), () => environment()],
       ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment()],
       ['GET', new RegExp(`^${p}/activities$`), () => [activity()]],
+      ['GET', new RegExp(`^${e}/activities$`), () => [activity()]],
       ['GET', new RegExp(`^${p}/activities/([^/]+)$`), m => m[2] === SEED.activityId && activity()],
       ['GET', new RegExp(`^${e}/backups$`), () => [backup()]],
       ['GET', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && backup()],
