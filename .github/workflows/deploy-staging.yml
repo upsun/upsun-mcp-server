@@ -42,7 +42,6 @@ jobs:
       - name: Push to staging
         env:
           GH_TOKEN: ${{ github.token }}
-          # API token of a machine user that can only push to the staging environment type.
-          UPSUN_CLI_TOKEN: ${{ secrets.STAGING_UPSUN_TOKEN }}
+          UPSUN_CLI_TOKEN: ${{ secrets.UPSUN_CLI_TOKEN }}
           UPSUN_CLI_NO_INTERACTION: '1'
         run: .github/scripts/deploy-staging.sh
