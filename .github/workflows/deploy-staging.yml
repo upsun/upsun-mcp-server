@@ -1,0 +1,43 @@
+name: Deploy staging
+
+on:
+  workflow_run:
+    workflows: [CI/CD Pipeline]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  UPSUN_PROJECT: tkizmoe6el7jw
+
+jobs:
+  deploy:
+    name: Push to Upsun staging
+    # workflow_run also fires for pull_request runs whose head branch is named main.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # Upsun refuses a push from a shallow clone.
+          fetch-depth: 0
+
+      - name: Install the Upsun CLI
+        uses: upsun/setup-cli@v1
+
+      - name: Push to staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Upsun (production) API token of a machine user that can only push to the staging environment.
+          UPSUN_CLI_TOKEN: ${{ secrets.STAGING_UPSUN_TOKEN }}
+        run: .github/scripts/deploy-staging.sh
