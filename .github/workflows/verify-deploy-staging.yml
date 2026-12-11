@@ -1,0 +1,23 @@
+# Temporary: runs the staging push job without a token, to check everything up to authentication.
+name: Verify deploy staging
+on:
+  push:
+    branches: [staging-cli-image]
+permissions:
+  actions: read
+  contents: read
+env:
+  UPSUN_PROJECT: tkizmoe6el7jw
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: upsun/setup-cli@v1
+      - run: upsun --version
+      - name: Push to staging (no token)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/deploy-staging.sh
