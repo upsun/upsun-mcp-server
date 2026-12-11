@@ -16,7 +16,6 @@ concurrency:
 
 env:
   UPSUN_PROJECT: tkizmoe6el7jw
-  UPSUN_CLI_IMAGE: ghcr.io/upsun/cli:v5.19.0
 
 jobs:
   deploy:
@@ -33,26 +32,14 @@ jobs:
           # Upsun refuses a push from a shallow clone.
           fetch-depth: 0
 
-      # The script needs gh and bash, which the image lacks, so only the CLI runs in it.
-      - name: Put the Upsun CLI image on the PATH
-        run: |
-          docker pull --quiet "$UPSUN_CLI_IMAGE"
-          mkdir -p "$RUNNER_TEMP/bin"
-          cat > "$RUNNER_TEMP/bin/upsun" <<'SH'
-          #!/bin/sh
-          # The image runs as root, so git must trust the runner-owned checkout.
-          exec docker run --rm -v "$PWD:$PWD" -w "$PWD" \
-            -e UPSUN_CLI_TOKEN -e UPSUN_CLI_NO_INTERACTION \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$PWD" \
-            "$UPSUN_CLI_IMAGE" "$@"
-          SH
-          chmod +x "$RUNNER_TEMP/bin/upsun"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the Upsun CLI
+        uses: upsun/setup-cli@v1
+        with:
+          version: 5.19.1
 
       - name: Push to staging
         env:
           GH_TOKEN: ${{ github.token }}
           # Upsun (production) API token of a machine user that can only push to the staging environment.
           UPSUN_CLI_TOKEN: ${{ secrets.STAGING_UPSUN_TOKEN }}
-          UPSUN_CLI_NO_INTERACTION: '1'
         run: .github/scripts/deploy-staging.sh
