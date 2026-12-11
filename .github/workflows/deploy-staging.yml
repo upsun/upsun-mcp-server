@@ -34,8 +34,6 @@ jobs:
 
       - name: Install the Upsun CLI
         uses: upsun/setup-cli@v1
-        with:
-          version: 5.19.1
 
       - name: Push to staging
         env:
