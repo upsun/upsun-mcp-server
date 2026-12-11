@@ -16,7 +16,6 @@ concurrency:
 
 env:
   UPSUN_PROJECT: tkizmoe6el7jw
-  UPSUN_CLI_VERSION: 5.19.0
 
 jobs:
   deploy:
@@ -34,14 +33,11 @@ jobs:
           fetch-depth: 0
 
       - name: Install the Upsun CLI
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/upsun/cli/v${UPSUN_CLI_VERSION}/installer.sh" \
-            | VERSION="$UPSUN_CLI_VERSION" INSTALL_DIR="$HOME/.local/bin" bash
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        uses: upsun/setup-cli@v1
 
       - name: Push to staging
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSUN_CLI_TOKEN: ${{ secrets.UPSUN_CLI_TOKEN }}
-          UPSUN_CLI_NO_INTERACTION: '1'
+          # Upsun (production) API token of a machine user that can only push to the staging environment.
+          UPSUN_CLI_TOKEN: ${{ secrets.STAGING_UPSUN_TOKEN }}
         run: .github/scripts/deploy-staging.sh
