@@ -74,7 +74,6 @@ export interface BlackfireSignature {
   signature: string;
   query_string: string;
   options?: Record<string, unknown>;
-  _links?: { profile?: { href?: string } };
   expires?: unknown;
 }
 
@@ -389,17 +388,23 @@ function sendPinned(
   });
 }
 
-/** Polls the profile until it is finished, or returns "pending" after the last try. */
+type PollResult = { status: 'finished'; graphUrl?: string } | { status: 'pending' };
+
+/**
+ * Polls the profile until it is finished, or returns "pending" after the last try. A finished
+ * profile gives the URL of its graph page in Blackfire.
+ */
 async function pollProfile(
   adapter: McpAdapter,
   projectId: string,
   environmentName: string,
   uuid: string
-): Promise<'finished' | 'pending'> {
+): Promise<PollResult> {
   const api = new BlackfireProfilingApi(adapter.client.apiConfig);
   for (let i = 0; i < POLL_TRIES; i++) {
     await timing.sleep((i + 1) * 500);
     let statusName: unknown;
+    let graphUrl: unknown;
     try {
       const response = await api.blackfireProfileProfileRaw({
         projectId,
@@ -407,7 +412,10 @@ async function pollProfile(
         uuid,
       });
       const body: unknown = await response.raw.json();
-      statusName = isObject(body) && isObject(body.profile) ? body.profile.status_name : undefined;
+      const profile = isObject(body) && isObject(body.profile) ? body.profile : {};
+      statusName = profile.status_name;
+      const links = isObject(profile._links) ? profile._links : {};
+      graphUrl = isObject(links.graph_url) ? links.graph_url.href : undefined;
     } catch (error) {
       if (!(error instanceof ResponseError)) {
         throw error;
@@ -420,13 +428,13 @@ async function pollProfile(
       });
     }
     if (statusName === 'finished') {
-      return 'finished';
+      return { status: 'finished', graphUrl: typeof graphUrl === 'string' ? graphUrl : undefined };
     }
     if (typeof statusName !== 'string' || !RETRY_STATUSES.includes(statusName)) {
       throw new Error(`Blackfire could not process the profile ${uuid}: ${statusName}.`);
     }
   }
-  return 'pending';
+  return { status: 'pending' };
 }
 
 async function createProfile(
@@ -480,18 +488,13 @@ async function createProfile(
 
   const response = await sendPinned(input.url, url, target, method, headers, body, false);
   const httpStatus = profiledStatus(input.url, response.status, response.headers);
-  const status = await pollProfile(
-    adapter,
-    input.project_id,
-    input.environment_name,
-    signature.uuid
-  );
+  const poll = await pollProfile(adapter, input.project_id, input.environment_name, signature.uuid);
 
   return Response.json({
     uuid: signature.uuid,
-    status,
+    status: poll.status,
     http_status: httpStatus,
-    blackfire_url: signature._links?.profile?.href,
+    blackfire_url: poll.status === 'finished' ? poll.graphUrl : undefined,
     next: {
       tool: 'get-environment-profile',
       arguments: {
@@ -509,7 +512,8 @@ const DESCRIPTION_COMMON =
   'can be profiled. Python apps: only Django, Flask, FastAPI, Pyramid and Odoo apps are ' +
   'instrumented automatically; plain WSGI or Starlette apps are not. Each call creates one ' +
   'profile, which counts in the daily profile quota of the environment owner. Pass the returned ' +
-  '`uuid` to get-environment-profile; `status` "pending" means that the profile is not ready yet.';
+  '`uuid` to get-environment-profile; `status` "pending" means that the profile is not ready yet. ' +
+  'When `status` is "finished", `blackfire_url` opens the profile graph in Blackfire.';
 
 const commonShape = {
   project_id: Schema.projectId(),

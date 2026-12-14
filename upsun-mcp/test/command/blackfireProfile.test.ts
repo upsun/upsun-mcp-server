@@ -45,7 +45,7 @@ const INTEGRATION_ID = 'bfintegration1';
 const SERVER_UUID = 'c0ffee00-1111-4222-8333-444455556666';
 const SERVER_TOKEN = 'secret-server-token-0123456789abcdef';
 const SIG_UUID = '0b8e7d2c-5f4a-4c3b-9a1e-6d2f8c7b4a10';
-const PROFILE_HREF = `https://blackfire.test/profiles/${SIG_UUID}/graph`;
+const GRAPH_URL = `https://app.blackfire.test/envs/env1/profiles/${SIG_UUID}/graph`;
 const BLACKFIRE_HOST = 'blackfire.test';
 const SIGNATURE_PATH =
   '/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120';
@@ -55,7 +55,8 @@ const signature = {
   signature: 'c2lnbmF0dXJl',
   query_string: `expires=1793000120&userId=u1&agentIds=a1&collabToken=t1&profileSlot=${SIG_UUID}`,
   options: { aggreg_samples: 1, timespan_threshold_ratio: 0.1 },
-  _links: { profile: { href: PROFILE_HREF } },
+  // Signature links are not read: `profile` is a JSON API URL.
+  _links: { profile: { href: `https://blackfire.test/api/v1/profiles/${SIG_UUID}` } },
   expires: 1793000120,
 };
 
@@ -66,6 +67,9 @@ const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const finished = (): Response =>
+  json({ profile: { status_name: 'finished', _links: { graph_url: { href: GRAPH_URL } } } });
 
 interface TargetRequest {
   method?: string;
@@ -171,7 +175,7 @@ describe('Blackfire profile Command Module', () => {
         [ENV]: { server_uuid: SERVER_UUID, server_token: SERVER_TOKEN },
       },
     };
-    profileReplies = [() => json({ profile: { status_name: 'finished' } })];
+    profileReplies = [finished];
 
     sdkFetch = jest.fn(async (input: string) => {
       const path = new URL(input).pathname;
@@ -263,7 +267,7 @@ describe('Blackfire profile Command Module', () => {
         uuid: SIG_UUID,
         status: 'finished',
         http_status: 200,
-        blackfire_url: PROFILE_HREF,
+        blackfire_url: GRAPH_URL,
         next: {
           tool: 'get-environment-profile',
           arguments: { project_id: P, environment_name: ENV, uuid: SIG_UUID, view: 'graph' },
@@ -426,10 +430,17 @@ describe('Blackfire profile Command Module', () => {
         () => json({ message: 'Not Found' }, 404),
         () => json({ profile: { status_name: 'empty' } }),
         () => json({ profile: { status_name: 'in_progress' } }),
-        () => json({ profile: { status_name: 'finished' } }),
+        finished,
       ];
       expect(parsedText(await safe()).status).toBe('finished');
       expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([500, 1000, 1500, 2000]);
+    });
+
+    it('returns no blackfire_url when the finished profile has no graph link', async () => {
+      profileReplies = [() => json({ profile: { status_name: 'finished', _links: {} } })];
+      const result = parsedText(await safe());
+      expect(result.status).toBe('finished');
+      expect(result).not.toHaveProperty('blackfire_url');
     });
 
     it('returns pending after 15 tries', async () => {
@@ -437,6 +448,8 @@ describe('Blackfire profile Command Module', () => {
       const result = parsedText(await safe());
       expect(result.status).toBe('pending');
       expect(result.uuid).toBe(SIG_UUID);
+      // The graph URL comes from a finished profile only.
+      expect(result).not.toHaveProperty('blackfire_url');
       expect(sleep).toHaveBeenCalledTimes(15);
       expect(sleep.mock.calls.at(-1)).toEqual([7500]);
     });

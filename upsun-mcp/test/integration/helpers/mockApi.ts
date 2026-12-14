@@ -39,7 +39,7 @@ export const BLACKFIRE_SIGNATURE = {
   signature: 'bW9jay1zaWduYXR1cmU',
   query_string: `expires=1793000120&userId=${SEED.userId}&agentIds=mock-agent&profileSlot=${PROFILE_UUID}`,
   options: { aggreg_samples: 1, timespan_threshold_ratio: 0.1 },
-  _links: { profile: { href: `https://blackfire.io/profiles/${PROFILE_UUID}/graph` } },
+  _links: { profile: { href: `https://blackfire.io/api/v1/profiles/${PROFILE_UUID}` } },
   expires: 1793000120,
 } as const;
 

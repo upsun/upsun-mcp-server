@@ -5,7 +5,12 @@ import type { E2eConfig } from '../e2e/helpers/config.js';
 import { resolveFixture } from '../e2e/helpers/fixture.js';
 import { useHarness } from './helpers/harness.js';
 import { BLACKFIRE_SIGNATURE, SEED } from './helpers/mockApi.js';
-import { BLACKFIRE_TRANSACTION, CONPROF_APP, PROFILE_UUID } from './helpers/observability.js';
+import {
+  BLACKFIRE_TRANSACTION,
+  CONPROF_APP,
+  PROFILE_GRAPH_URL,
+  PROFILE_UUID,
+} from './helpers/observability.js';
 
 const h = useHarness();
 
@@ -86,7 +91,7 @@ it('create-blackfire-profile sends the signed query to the route and returns the
     uuid: PROFILE_UUID,
     status: 'finished',
     http_status: 200,
-    blackfire_url: BLACKFIRE_SIGNATURE._links.profile.href,
+    blackfire_url: PROFILE_GRAPH_URL,
     next: {
       tool: 'get-environment-profile',
       arguments: { ...env, uuid: PROFILE_UUID, view: 'graph' },
