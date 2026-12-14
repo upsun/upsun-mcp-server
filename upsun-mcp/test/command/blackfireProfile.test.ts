@@ -361,6 +361,15 @@ describe('Blackfire profile Command Module', () => {
       expect(signatureRequests[0].headers.host).toBe(`eu.blackfire.test:${blackfirePort}`);
     });
 
+    it('a signature reply of exactly 64 KiB is read', async () => {
+      const body = JSON.stringify({ signatures: [signature] });
+      signatureHandler = (_req, res) => {
+        res.writeHead(201);
+        res.end(body + ' '.repeat(64 * 1024 - Buffer.byteLength(body)));
+      };
+      expect(parsedText(await safe()).status).toBe('finished');
+    });
+
     it('never returns nor logs the credentials', async () => {
       const result = await safe();
       const output = JSON.stringify(result) + JSON.stringify(logCalls);
@@ -600,13 +609,28 @@ describe('Blackfire profile Command Module', () => {
       await expect(safe()).rejects.toThrow('Blackfire did not answer in 60 s.');
     });
 
-    it('a signature reply that stops early', async () => {
+    it('a signature connection closed before the reply', async () => {
+      signatureHandler = (_req, res) => res.destroy();
+      await expect(safe()).rejects.toThrow('Blackfire could not be reached: ECONNRESET.');
+    });
+
+    // The headers arrive, then the connection drops: Node gives no request error here.
+    it('a signature reply cut after its headers', async () => {
       signatureHandler = (_req, res) => {
         res.writeHead(201, { 'Content-Length': '100' });
-        res.write('{"signatures"');
-        res.destroy();
+        res.write('{"signatures"', () => setTimeout(() => res.destroy(), 20));
       };
-      await expect(safe()).rejects.toThrow('Blackfire could not be reached: ECONNRESET.');
+      await expect(safe()).rejects.toThrow(
+        'Blackfire could not be reached: the reply stopped early.'
+      );
+    });
+
+    it('a signature reply larger than 64 KiB', async () => {
+      signatureHandler = (_req, res) => {
+        res.writeHead(201);
+        res.end('x'.repeat(64 * 1024 + 1));
+      };
+      await expect(safe()).rejects.toThrow('Blackfire sent a reply larger than 64 KiB.');
     });
 
     it('a connection error of the signature request', async () => {

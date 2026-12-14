@@ -55,6 +55,9 @@ const FORBIDDEN_HEADERS = new Set([
   'expect',
 ]);
 
+/** A signature reply has a few hundred bytes. */
+const MAX_REPLY_BYTES = 64 * 1024;
+
 const POLL_TRIES = 15;
 const RETRY_STATUSES = ['empty', 'in_progress'];
 
@@ -347,9 +350,28 @@ function sendPinned(
           settle(() => resolve(reply));
           return;
         }
-        res.setEncoding('utf8');
-        res.on('data', (chunk: string) => (reply.body += chunk));
-        res.on('end', () => settle(() => resolve(reply)));
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_REPLY_BYTES) {
+            settle(() => reject(new Error(`${label} sent a reply larger than 64 KiB.`)));
+            request.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () =>
+          settle(() => resolve({ ...reply, body: Buffer.concat(chunks).toString('utf8') }))
+        );
+        // A reply cut after its headers ends with no `end` and no request error.
+        res.on('close', () => {
+          if (!res.complete) {
+            settle(() =>
+              reject(new Error(`${label} could not be reached: the reply stopped early.`))
+            );
+          }
+        });
       }
     );
     // The time limit also bounds a body that never ends: it is cut at the limit.
