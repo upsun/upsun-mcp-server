@@ -19,6 +19,8 @@ export interface Fixture {
   profileUuid?: string;
   /** An application name from list-continuous-profiling-apps. */
   profilingApp?: string;
+  /** A URL of a route to profile with create-blackfire-profile; set only against the mock. */
+  blackfireTarget?: string;
   /** Why a value could not be read from a malformed tool result; its cases fail. */
   invalid?: Partial<Record<FixtureKey, string>>;
 }
@@ -34,7 +36,8 @@ export type FixtureKey =
   | 'service'
   | 'transaction'
   | 'profileUuid'
-  | 'profilingApp';
+  | 'profilingApp'
+  | 'blackfireTarget';
 
 // A fixture project may have none of these; a case that needs another missing value fails.
 // The backup is required: `npm run test:e2e:setup` creates one for the AI-232 check of get-backup.
@@ -45,6 +48,7 @@ const OPTIONAL_KEYS: FixtureKey[] = [
   'transaction',
   'profileUuid',
   'profilingApp',
+  'blackfireTarget',
 ];
 
 export interface ToolCase {
@@ -302,6 +306,16 @@ const CASES: ToolCase[] = [
     needs: 'profilingApp',
     observability: true,
     check: text => expect(text).toContain('digraph'),
+  },
+  {
+    tool: 'create-blackfire-profile',
+    args: f => ({ ...env(f), method: 'GET', title: 'Read tools case', url: f.blackfireTarget }),
+    needs: 'blackfireTarget',
+    check: (text, f) =>
+      expect(json(text)).toMatchObject({
+        status: 'finished',
+        next: { tool: 'get-environment-profile', arguments: { ...env(f), view: 'graph' } },
+      }),
   },
 ];
 

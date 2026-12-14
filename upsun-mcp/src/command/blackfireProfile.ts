@@ -1,0 +1,480 @@
+/**
+ * @fileoverview Blackfire profile creation command module for Upsun MCP server.
+ *
+ * Provides MCP tools that profile one request to a route of an environment, as `blackfire curl`
+ * does: they read the Blackfire server credentials of the environment from the project
+ * integration, get a signature from the Blackfire agent API, send the request with the
+ * `X-Blackfire-Query` header, and wait for the profile.
+ */
+
+import { randomInt } from 'node:crypto';
+import http, { type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
+import https from 'node:https';
+import { isIP } from 'node:net';
+import { BlackfireProfilingApi, ThirdPartyIntegrationsApi } from 'upsun-sdk-node';
+import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
+import { z } from 'zod';
+import { McpAdapter } from '../core/adapter.js';
+import { blackfireConfig } from '../core/config.js';
+import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { createLogger } from '../core/logger.js';
+import { pinnedLookup, resolveTarget } from '../core/targetAddress.js';
+import { deployedRoutes } from './route.js';
+
+const log = createLogger('MCP:Tool:blackfire-profile-commands');
+
+export const SAFE_TOOL = 'create-blackfire-profile';
+export const UNSAFE_TOOL = 'create-blackfire-profile-unsafe';
+
+const SAFE_METHODS = ['GET', 'HEAD'];
+const UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+
+const METHOD_ERRORS: Record<string, string> = {
+  [SAFE_TOOL]:
+    'create-blackfire-profile accepts GET and HEAD only. Use create-blackfire-profile-unsafe for POST, PUT, PATCH and DELETE.',
+  [UNSAFE_TOOL]:
+    'create-blackfire-profile-unsafe accepts POST, PUT, PATCH and DELETE only. Use create-blackfire-profile for GET and HEAD.',
+};
+
+const FORBIDDEN_HEADERS = new Set([
+  'host',
+  'cookie',
+  'content-length',
+  'x-http-method-override',
+  'x-http-method',
+  'x-method-override',
+]);
+
+const POLL_TRIES = 15;
+const RETRY_STATUSES = ['empty', 'in_progress'];
+
+/** Waits and time limits, replaceable in tests. */
+export const timing = {
+  sleep: (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms)),
+  /** Time limit of the profiled request; the error text says 60 s. */
+  requestTimeoutMs: 60_000,
+};
+
+/** One signature of the Blackfire agent API (`POST /agent-api/v1/signatures`). */
+export interface BlackfireSignature {
+  uuid: string;
+  signature: string;
+  query_string: string;
+  options?: Record<string, unknown>;
+  _links?: { profile?: { href?: string } };
+  expires?: unknown;
+}
+
+interface Credentials {
+  serverUuid: string;
+  serverToken: string;
+  baseUrl: string;
+}
+
+type ProfileInput = {
+  project_id: string;
+  environment_name: string;
+  url: string;
+  method: string;
+  title?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  content_type?: string;
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The `X-Blackfire-Query` header, as `Signature.String()` of the Blackfire CLI builds it: the
+ * query string, the signature, each option, then the profile title.
+ */
+export function buildBlackfireQuery(signature: BlackfireSignature, title?: string): string {
+  let query = `${signature.query_string}&signature=${signature.signature}`;
+  for (const [key, value] of Object.entries(signature.options ?? {})) {
+    query += `&${key}=${key === 'timespan_threshold_ratio' ? Number(value).toFixed(2) : String(value)}`;
+  }
+  if (title) {
+    query += `&profile_title=${encodeURIComponent(title)}`;
+  }
+  return query;
+}
+
+function checkHeaders(headers: Record<string, string> | undefined): void {
+  for (const name of Object.keys(headers ?? {})) {
+    const lower = name.toLowerCase();
+    if (FORBIDDEN_HEADERS.has(lower) || lower.startsWith('x-blackfire-')) {
+      throw new Error(`The header ${name} is not allowed.`);
+    }
+  }
+}
+
+function effectivePort(url: URL): string {
+  return url.port || (url.protocol === 'https:' ? '443' : '80');
+}
+
+/** Checks the scheme and the route of the URL. */
+async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL> {
+  const url = new URL(input.url);
+  const insecure = blackfireConfig.allowInsecureTargets && url.protocol === 'http:';
+  if (url.protocol !== 'https:' && !insecure) {
+    throw new Error('The url must use https.');
+  }
+  const host = url.hostname.toLowerCase();
+  const port = effectivePort(url);
+  const routes = await deployedRoutes(adapter, input.project_id, input.environment_name);
+  const isRoute = Object.keys(routes ?? {}).some(key => {
+    try {
+      const route = new URL(key);
+      return route.hostname.toLowerCase() === host && effectivePort(route) === port;
+    } catch {
+      return false;
+    }
+  });
+  if (!isRoute) {
+    throw new Error(
+      `${host}:${port} is not a route of environment ${input.environment_name}. Call list-route to get the routes.`
+    );
+  }
+  return url;
+}
+
+/** Reads the Blackfire server credentials of the environment. Never log or return them. */
+async function readCredentials(
+  adapter: McpAdapter,
+  projectId: string,
+  environmentName: string
+): Promise<Credentials> {
+  const api = new ThirdPartyIntegrationsApi(adapter.client.apiConfig);
+  const list: unknown = await (await api.listProjectsIntegrationsRaw({ projectId })).raw.json();
+  const embedded = isObject(list) && isObject(list._embedded) ? list._embedded.integrations : [];
+  const items: unknown[] = Array.isArray(list) ? list : Array.isArray(embedded) ? embedded : [];
+  const found = items.find(item => isObject(item) && item.type === 'blackfire');
+  if (!isObject(found) || typeof found.id !== 'string') {
+    throw new Error(`Project ${projectId} has no Blackfire integration.`);
+  }
+
+  // The SDK's typed Integration drops base_url: read the raw JSON.
+  const integration: unknown = await (
+    await api.getProjectsIntegrationsRaw({ projectId, integrationId: found.id })
+  ).raw.json();
+  const all = isObject(integration) ? integration.environments_credentials : undefined;
+  const credentials =
+    isObject(all) && Object.hasOwn(all, environmentName) ? all[environmentName] : undefined;
+  if (
+    !isObject(credentials) ||
+    typeof credentials.server_uuid !== 'string' ||
+    typeof credentials.server_token !== 'string' ||
+    !credentials.server_uuid ||
+    !credentials.server_token
+  ) {
+    throw new Error(
+      `Blackfire has no credentials for environment ${environmentName}, or you cannot read them.`
+    );
+  }
+  const baseUrl =
+    isObject(integration) && typeof integration.base_url === 'string' && integration.base_url
+      ? integration.base_url
+      : blackfireConfig.baseUrl;
+  return {
+    serverUuid: credentials.server_uuid,
+    serverToken: credentials.server_token,
+    baseUrl,
+  };
+}
+
+/** Gets one signature from the Blackfire agent API. */
+async function requestSignature(credentials: Credentials): Promise<BlackfireSignature> {
+  const base = credentials.baseUrl.replace(/\/+$/, '');
+  const basic = Buffer.from(`${credentials.serverUuid}:${credentials.serverToken}`).toString(
+    'base64'
+  );
+  const response = await fetch(
+    `${base}/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Basic ${basic}`, Accept: 'application/json' },
+    }
+  );
+  if (response.status !== 201) {
+    await response.body?.cancel();
+    throw new Error(`Blackfire refused the signature request (HTTP ${response.status}).`);
+  }
+  const body: unknown = await response.json();
+  const signature =
+    isObject(body) && Array.isArray(body.signatures) ? body.signatures[0] : undefined;
+  if (
+    !isObject(signature) ||
+    typeof signature.uuid !== 'string' ||
+    typeof signature.signature !== 'string' ||
+    typeof signature.query_string !== 'string'
+  ) {
+    throw new Error(`Blackfire refused the signature request (HTTP ${response.status}).`);
+  }
+  return signature as unknown as BlackfireSignature;
+}
+
+/** Reads the response headers of the profiled request, and returns its HTTP status. */
+function profiledStatus(rawUrl: string, res: IncomingMessage): number {
+  const status = res.statusCode ?? 0;
+  if (res.headers['x-blackfire-response'] !== undefined) {
+    return status;
+  }
+  const error = res.headers['x-blackfire-error'];
+  if (error !== undefined) {
+    throw new Error(`Blackfire did not profile the request: ${error}`);
+  }
+  if (status >= 300 && status < 400) {
+    throw new Error(
+      `${rawUrl} answered with a redirect to ${res.headers.location}. Profile the final URL.`
+    );
+  }
+  throw new Error(
+    'The request was not profiled: the app sent no Blackfire header. Check that the Blackfire ' +
+      'probe is installed and that the framework is instrumented.'
+  );
+}
+
+/**
+ * Sends one request to the checked address, follows no redirect, discards the body, and returns
+ * the HTTP status of a profiled response.
+ */
+function sendProfiledRequest(
+  rawUrl: string,
+  url: URL,
+  target: { address: string; family: number },
+  method: string,
+  headers: OutgoingHttpHeaders,
+  body: string | undefined
+): Promise<number> {
+  const secure = url.protocol === 'https:';
+  const hostname = url.hostname.replace(/^\[(.*)\]$/, '$1');
+  return new Promise<number>((resolve, reject) => {
+    let settled = false;
+    const settle = (action: () => void): void => {
+      if (!settled) {
+        settled = true;
+        action();
+      }
+    };
+    const request = (secure ? https.request : http.request)(
+      {
+        protocol: url.protocol,
+        hostname,
+        port: effectivePort(url),
+        path: `${url.pathname}${url.search}`,
+        method,
+        headers,
+        // The TLS server name stays the route host; an IP address takes no server name.
+        ...(secure && !isIP(hostname) ? { servername: hostname } : {}),
+        lookup: pinnedLookup(target.address, target.family),
+        // No pooled socket: each request connects to the checked address.
+        agent: false,
+      },
+      res => {
+        res.resume();
+        settle(() => {
+          try {
+            resolve(profiledStatus(rawUrl, res));
+          } catch (error) {
+            reject(error);
+          }
+        });
+      }
+    );
+    // The time limit also bounds the discarded body: a body that never ends is cut at the limit.
+    const timer = setTimeout(() => {
+      settle(() => reject(new Error(`${rawUrl} did not answer in 60 s.`)));
+      request.destroy();
+    }, timing.requestTimeoutMs);
+    request.on('close', () => clearTimeout(timer));
+    request.on('error', (error: NodeJS.ErrnoException) => {
+      settle(() =>
+        reject(new Error(`${rawUrl} could not be reached: ${error.code ?? error.message}.`))
+      );
+    });
+    request.end(body);
+  });
+}
+
+/** Polls the profile until it is finished, or returns "pending" after the last try. */
+async function pollProfile(
+  adapter: McpAdapter,
+  projectId: string,
+  environmentName: string,
+  uuid: string
+): Promise<'finished' | 'pending'> {
+  const api = new BlackfireProfilingApi(adapter.client.apiConfig);
+  for (let i = 0; i < POLL_TRIES; i++) {
+    await timing.sleep((i + 1) * 500);
+    let statusName: unknown;
+    try {
+      const response = await api.blackfireProfileProfileRaw({
+        projectId,
+        environmentId: environmentName,
+        uuid,
+      });
+      const body: unknown = await response.raw.json();
+      statusName = isObject(body) && isObject(body.profile) ? body.profile.status_name : undefined;
+    } catch (error) {
+      if (!(error instanceof ResponseError)) {
+        throw error;
+      }
+      if (error.response?.status === 404) {
+        continue;
+      }
+      throw new Error(`Could not read the profile ${uuid} (HTTP ${error.response?.status}).`, {
+        cause: error,
+      });
+    }
+    if (statusName === 'finished') {
+      return 'finished';
+    }
+    if (typeof statusName !== 'string' || !RETRY_STATUSES.includes(statusName)) {
+      throw new Error(`Blackfire could not process the profile ${uuid}: ${statusName}.`);
+    }
+  }
+  return 'pending';
+}
+
+async function createProfile(
+  adapter: McpAdapter,
+  toolName: string,
+  allowedMethods: string[],
+  input: ProfileInput
+): Promise<ReturnType<typeof Response.json>> {
+  const method = input.method.toUpperCase();
+  if (!allowedMethods.includes(method)) {
+    throw new Error(METHOD_ERRORS[toolName]);
+  }
+  checkHeaders(input.headers);
+  const url = await checkRoute(adapter, input);
+  let target;
+  try {
+    target = await resolveTarget(url.hostname, blackfireConfig.allowInsecureTargets);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code) {
+      throw new Error(`${input.url} could not be reached: ${code}.`, { cause: error });
+    }
+    throw error;
+  }
+  log.debug(
+    `Profile ${method} ${url.hostname} in Environment ${input.environment_name} of Project ${input.project_id}`
+  );
+
+  const credentials = await readCredentials(adapter, input.project_id, input.environment_name);
+  const signature = await requestSignature(credentials);
+
+  const headers: OutgoingHttpHeaders = {
+    ...input.headers,
+    'X-Blackfire-Query': buildBlackfireQuery(signature, input.title),
+    // Bypasses an HTTP cache, as `blackfire curl` does.
+    Cookie: `__blackfire=NO_CACHE${randomInt(1, 2 ** 48 - 1)}`,
+  };
+  let body: string | undefined;
+  if (UNSAFE_METHODS.includes(method)) {
+    body = input.body ?? '';
+    headers['Content-Length'] = Buffer.byteLength(body);
+    if (input.content_type) {
+      for (const name of Object.keys(headers)) {
+        if (name.toLowerCase() === 'content-type') {
+          delete headers[name];
+        }
+      }
+      headers['Content-Type'] = input.content_type;
+    }
+  }
+
+  const httpStatus = await sendProfiledRequest(input.url, url, target, method, headers, body);
+  const status = await pollProfile(
+    adapter,
+    input.project_id,
+    input.environment_name,
+    signature.uuid
+  );
+
+  return Response.json({
+    uuid: signature.uuid,
+    status,
+    http_status: httpStatus,
+    blackfire_url: signature._links?.profile?.href,
+    next: {
+      tool: 'get-environment-profile',
+      arguments: {
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+        uuid: signature.uuid,
+        view: 'graph',
+      },
+    },
+  });
+}
+
+const DESCRIPTION_COMMON =
+  'The url must be a route of the environment (see list-route). PHP apps: every HTTP request ' +
+  'can be profiled. Python apps: only Django, Flask, FastAPI, Pyramid and Odoo apps are ' +
+  'instrumented automatically; plain WSGI or Starlette apps are not. Each call creates one ' +
+  'profile, which counts in the daily profile quota of the environment owner. Pass the returned ' +
+  '`uuid` to get-environment-profile; `status` "pending" means that the profile is not ready yet.';
+
+const commonShape = {
+  project_id: Schema.projectId(),
+  environment_name: Schema.environmentName(),
+  url: z.string().describe('URL to profile, on a route of the environment (see list-route).'),
+  title: z.string().optional().describe('Title of the profile.'),
+  headers: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Extra request headers. Host, Cookie, Content-Length and X-Blackfire-* are refused.'),
+};
+
+/**
+ * Registers the Blackfire profile creation tools with the MCP server:
+ * - create-blackfire-profile: profile one GET or HEAD request (always registered)
+ * - create-blackfire-profile-unsafe: profile one POST, PUT, PATCH or DELETE request (write mode)
+ *
+ * @param adapter - The MCP adapter instance to register tools with
+ */
+export function registerBlackfireProfile(adapter: McpAdapter): void {
+  log.info('Register Blackfire Profile Handlers');
+
+  adapter.server.registerTool(
+    SAFE_TOOL,
+    {
+      annotations: { readOnlyHint: true },
+      description:
+        'Create a Blackfire profile of one GET or HEAD request to an environment, as ' +
+        `\`blackfire curl\` does. ${DESCRIPTION_COMMON}`,
+      inputSchema: {
+        ...commonShape,
+        method: z.string().describe('HTTP method: GET or HEAD.'),
+      },
+    },
+    ToolWrapper.trace(SAFE_TOOL, (input: ProfileInput) =>
+      createProfile(adapter, SAFE_TOOL, SAFE_METHODS, input)
+    )
+  );
+
+  if (adapter.isMode()) {
+    adapter.server.registerTool(
+      UNSAFE_TOOL,
+      {
+        annotations: { readOnlyHint: false },
+        description:
+          'Create a Blackfire profile of one POST, PUT, PATCH or DELETE request to an ' +
+          `environment, as \`blackfire curl\` does. The request runs on the app, and can change its data. ${DESCRIPTION_COMMON}`,
+        inputSchema: {
+          ...commonShape,
+          method: z.string().describe('HTTP method: POST, PUT, PATCH or DELETE.'),
+          body: z.string().optional().describe('Request body.'),
+          content_type: z.string().optional().describe('Content-Type of the request body.'),
+        },
+      },
+      ToolWrapper.trace(UNSAFE_TOOL, (input: ProfileInput) =>
+        createProfile(adapter, UNSAFE_TOOL, UNSAFE_METHODS, input)
+      )
+    );
+  }
+}

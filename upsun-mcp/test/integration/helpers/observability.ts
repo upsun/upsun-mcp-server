@@ -274,6 +274,8 @@ export function handleObservabilityRead(
         recommendations: [{ title: 'Enable OPcache', profile_uuid: PROFILE_UUID, _links: {} }],
       });
     case `/observability/profiles/${PROFILE_UUID}/profile`:
+      // create-blackfire-profile polls it until status_name is "finished".
+      return ok({ uuid: PROFILE_UUID, profile: { status_name: 'finished' }, _links: {} });
     case `/observability/profiles/${PROFILE_UUID}/graph`:
     case `/observability/profiles/${PROFILE_UUID}/timeline`:
     case `/observability/profiles/${PROFILE_UUID}/subprofiles`:

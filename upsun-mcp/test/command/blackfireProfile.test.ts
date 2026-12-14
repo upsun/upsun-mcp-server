@@ -1,0 +1,595 @@
+import {
+  describe,
+  expect,
+  it,
+  jest,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+} from '@jest/globals';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Configuration } from 'upsun-sdk-node';
+import type { McpAdapter } from '../../src/core/adapter.js';
+import { BASE_PATH, parsedText } from '../helpers/tool-registry.js';
+
+const logCalls: unknown[][] = [];
+const record =
+  (level: string) =>
+  (...args: unknown[]): void => {
+    logCalls.push([level, ...args]);
+  };
+const mockLogger = {
+  debug: jest.fn(record('debug')),
+  info: jest.fn(record('info')),
+  warn: jest.fn(record('warn')),
+  error: jest.fn(record('error')),
+};
+jest.unstable_mockModule('../../src/core/logger.js', () => ({
+  createLogger: jest.fn(() => mockLogger),
+}));
+
+process.env.SKIP_DOTENV_LOAD = 'true';
+const { registerBlackfireProfile, buildBlackfireQuery, timing } =
+  await import('../../src/command/blackfireProfile.js');
+const { blackfireConfig } = await import('../../src/core/config.js');
+const { targetDeps } = await import('../../src/core/targetAddress.js');
+
+const P = 'abcdefghij234';
+const ENV = 'main';
+const HOST = 'app.example.test';
+const INTEGRATION_ID = 'bfintegration1';
+const SERVER_UUID = 'c0ffee00-1111-4222-8333-444455556666';
+const SERVER_TOKEN = 'secret-server-token-0123456789abcdef';
+const SIG_UUID = '0b8e7d2c-5f4a-4c3b-9a1e-6d2f8c7b4a10';
+const PROFILE_HREF = `https://blackfire.test/profiles/${SIG_UUID}/graph`;
+const BLACKFIRE_BASE = 'https://blackfire.test';
+
+const signature = {
+  uuid: SIG_UUID,
+  signature: 'c2lnbmF0dXJl',
+  query_string: `expires=1793000120&userId=u1&agentIds=a1&collabToken=t1&profileSlot=${SIG_UUID}`,
+  options: { aggreg_samples: 1, timespan_threshold_ratio: 0.1 },
+  _links: { profile: { href: PROFILE_HREF } },
+  expires: 1793000120,
+};
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+interface TargetRequest {
+  method?: string;
+  url?: string;
+  headers: IncomingMessage['headers'];
+  body: string;
+}
+
+type Handler = (req: IncomingMessage, res: ServerResponse) => void;
+
+const profiled: Handler = (_req, res) => {
+  res.writeHead(200, { 'X-Blackfire-Response': 'continue=false&first_sample=true' });
+  res.end('page body');
+};
+
+describe('Blackfire profile Command Module', () => {
+  let target: Server;
+  let port: number;
+  let handler: Handler;
+  let targetRequests: TargetRequest[];
+  let callbacks: Record<string, (input: Record<string, unknown>) => Promise<any>>;
+  let configs: Record<string, any>;
+  let sdkFetch: jest.Mock<(input: string, init?: RequestInit) => Promise<Response>>;
+  let signatureFetch: jest.SpiedFunction<typeof fetch>;
+  let profileReplies: (() => Response)[];
+  let integrationsList: unknown;
+  let integration: unknown;
+  let routes: Record<string, unknown>;
+  let sleep: jest.Mock<(ms: number) => Promise<void>>;
+  const originalLookup = targetDeps.lookup;
+  const originalSleep = timing.sleep;
+  const originalTimeout = timing.requestTimeoutMs;
+
+  beforeAll(async () => {
+    target = createServer((req, res) => {
+      let body = '';
+      req.on('data', chunk => (body += chunk));
+      req.on('end', () => {
+        targetRequests.push({ method: req.method, url: req.url, headers: req.headers, body });
+        handler(req, res);
+      });
+    });
+    await new Promise<void>(resolve => target.listen(0, '127.0.0.1', resolve));
+    port = (target.address() as AddressInfo).port;
+  });
+
+  afterAll(async () => {
+    target.closeAllConnections();
+    await new Promise(resolve => target.close(resolve));
+  });
+
+  function register(mode = true): void {
+    callbacks = {};
+    configs = {};
+    const apiConfig = new Configuration({ basePath: BASE_PATH, fetchApi: sdkFetch as any });
+    const adapter = {
+      client: {
+        apiConfig,
+        environments: { getDeployment: jest.fn(async () => ({ routes })) },
+      },
+      server: {
+        registerTool: jest.fn((name: string, config: any, callback: any) => {
+          configs[name] = config;
+          callbacks[name] = callback;
+        }),
+      },
+      isMode: () => mode,
+    } as unknown as McpAdapter;
+    registerBlackfireProfile(adapter);
+  }
+
+  beforeEach(() => {
+    logCalls.length = 0;
+    targetRequests = [];
+    handler = profiled;
+    (blackfireConfig as any).allowInsecureTargets = true;
+    (blackfireConfig as any).baseUrl = BLACKFIRE_BASE;
+    routes = {
+      [`http://${HOST}:${port}/`]: { type: 'upstream', primary: true },
+      'not a url': { type: 'redirect' },
+    };
+    integrationsList = [
+      { id: 'github1', type: 'github' },
+      { id: INTEGRATION_ID, type: 'blackfire' },
+    ];
+    integration = {
+      id: INTEGRATION_ID,
+      type: 'blackfire',
+      environments_credentials: {
+        [ENV]: { server_uuid: SERVER_UUID, server_token: SERVER_TOKEN },
+      },
+    };
+    profileReplies = [() => json({ profile: { status_name: 'finished' } })];
+
+    sdkFetch = jest.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      if (path === `/projects/${P}/integrations`) {
+        return json(integrationsList);
+      }
+      if (path === `/projects/${P}/integrations/${INTEGRATION_ID}`) {
+        return json(integration);
+      }
+      if (
+        path === `/projects/${P}/environments/${ENV}/observability/profiles/${SIG_UUID}/profile`
+      ) {
+        const reply = profileReplies.length > 1 ? profileReplies.shift()! : profileReplies[0];
+        return reply();
+      }
+      return json({ message: 'Not Found' }, 404);
+    });
+    signatureFetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => json({ signatures: [signature] }, 201));
+    targetDeps.lookup = jest.fn(async () => [{ address: '127.0.0.1', family: 4 }]);
+    sleep = jest.fn(async () => {});
+    timing.sleep = sleep;
+    timing.requestTimeoutMs = originalTimeout;
+
+    register();
+  });
+
+  afterEach(() => {
+    targetDeps.lookup = originalLookup;
+    timing.sleep = originalSleep;
+    timing.requestTimeoutMs = originalTimeout;
+    jest.restoreAllMocks();
+  });
+
+  const url = (path = '/page?x=1'): string => `http://${HOST}:${port}${path}`;
+  const call = (tool: string, args: Record<string, unknown> = {}) =>
+    callbacks[tool]({ project_id: P, environment_name: ENV, url: url(), method: 'GET', ...args });
+  const safe = (args: Record<string, unknown> = {}) => call('create-blackfire-profile', args);
+  const unsafe = (args: Record<string, unknown> = {}) =>
+    call('create-blackfire-profile-unsafe', { method: 'POST', ...args });
+
+  describe('registration', () => {
+    it('registers both tools in write mode, with their annotations and no full argument', () => {
+      expect(Object.keys(callbacks)).toEqual([
+        'create-blackfire-profile',
+        'create-blackfire-profile-unsafe',
+      ]);
+      expect(configs['create-blackfire-profile'].annotations).toEqual({ readOnlyHint: true });
+      expect(configs['create-blackfire-profile-unsafe'].annotations).toEqual({
+        readOnlyHint: false,
+      });
+      for (const config of Object.values(configs)) {
+        expect(config.inputSchema.full).toBeUndefined();
+        expect(config.description).toContain('PHP apps: every HTTP request can be profiled');
+        expect(config.description).toContain(
+          'only Django, Flask, FastAPI, Pyramid and Odoo apps are instrumented automatically'
+        );
+        expect(config.description).toContain('plain WSGI or Starlette apps are not');
+        expect(config.description).toContain('daily profile quota of the environment owner');
+      }
+      expect(configs['create-blackfire-profile-unsafe'].inputSchema.body).toBeDefined();
+      expect(configs['create-blackfire-profile-unsafe'].inputSchema.content_type).toBeDefined();
+    });
+
+    it('registers only the safe tool in read-only mode', () => {
+      register(false);
+      expect(Object.keys(callbacks)).toEqual(['create-blackfire-profile']);
+    });
+  });
+
+  describe('buildBlackfireQuery', () => {
+    it('adds the signature, the options with a 2-decimal ratio, and the encoded title', () => {
+      expect(buildBlackfireQuery(signature, 'Home page & co')).toBe(
+        `${signature.query_string}&signature=c2lnbmF0dXJl&aggreg_samples=1` +
+          '&timespan_threshold_ratio=0.10&profile_title=Home%20page%20%26%20co'
+      );
+    });
+
+    it('works without options nor title', () => {
+      expect(buildBlackfireQuery({ ...signature, options: undefined })).toBe(
+        `${signature.query_string}&signature=c2lnbmF0dXJl`
+      );
+    });
+  });
+
+  describe('success', () => {
+    it('profiles a GET request on the checked address and returns the finished profile', async () => {
+      const result = parsedText(await safe({ title: 'Home page' }));
+
+      expect(result).toEqual({
+        uuid: SIG_UUID,
+        status: 'finished',
+        http_status: 200,
+        blackfire_url: PROFILE_HREF,
+        next: {
+          tool: 'get-environment-profile',
+          arguments: { project_id: P, environment_name: ENV, uuid: SIG_UUID, view: 'graph' },
+        },
+      });
+
+      // The host is not in the real DNS: the request reached the stubbed, checked address.
+      expect(targetDeps.lookup).toHaveBeenCalledWith(HOST);
+      expect(targetRequests).toHaveLength(1);
+      const [request] = targetRequests;
+      expect(request.method).toBe('GET');
+      expect(request.url).toBe('/page?x=1');
+      expect(request.headers.host).toBe(`${HOST}:${port}`);
+      expect(request.headers['x-blackfire-query']).toBe(
+        buildBlackfireQuery(signature, 'Home page')
+      );
+      expect(request.headers.cookie).toMatch(/^__blackfire=NO_CACHE\d+$/);
+      expect(request.headers['content-length']).toBeUndefined();
+
+      const [signatureUrl, init] = signatureFetch.mock.calls[0] as [string, RequestInit];
+      expect(signatureUrl).toBe(
+        `${BLACKFIRE_BASE}/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120`
+      );
+      expect(init.method).toBe('POST');
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        `Basic ${Buffer.from(`${SERVER_UUID}:${SERVER_TOKEN}`).toString('base64')}`
+      );
+    });
+
+    it('accepts a method in any case, HEAD, and extra headers', async () => {
+      const result = parsedText(
+        await safe({ method: 'head', headers: { 'Accept-Language': 'fr' } })
+      );
+      expect(result.status).toBe('finished');
+      expect(targetRequests[0].method).toBe('HEAD');
+      expect(targetRequests[0].headers['accept-language']).toBe('fr');
+    });
+
+    it('returns the HTTP status of a profiled error page', async () => {
+      handler = (_req, res) => {
+        res.writeHead(500, { 'X-Blackfire-Response': 'continue=false' });
+        res.end();
+      };
+      expect(parsedText(await safe()).http_status).toBe(500);
+    });
+
+    it('cuts a body that never ends at the time limit', async () => {
+      timing.requestTimeoutMs = 100;
+      let closed!: Promise<void>;
+      handler = (_req, res) => {
+        closed = new Promise(resolve => res.on('close', () => resolve()));
+        res.writeHead(200, { 'X-Blackfire-Response': 'continue=false' });
+        res.write('first chunk');
+        // Never ends.
+      };
+      expect(parsedText(await safe()).http_status).toBe(200);
+      await closed;
+    });
+
+    it('sends the body, Content-Type and Content-Length of the unsafe tool', async () => {
+      const result = parsedText(
+        await unsafe({
+          method: 'put',
+          body: '{"name":"é"}',
+          content_type: 'application/json',
+          headers: { 'content-type': 'text/plain' },
+        })
+      );
+      expect(result.status).toBe('finished');
+      const [request] = targetRequests;
+      expect(request.method).toBe('PUT');
+      expect(request.body).toBe('{"name":"é"}');
+      expect(request.headers['content-type']).toBe('application/json');
+      expect(request.headers['content-length']).toBe(String(Buffer.byteLength('{"name":"é"}')));
+    });
+
+    it('sends an empty body with Content-Length 0 when the unsafe tool has no body', async () => {
+      await unsafe({ method: 'DELETE', headers: { 'Content-Type': 'text/plain' } });
+      expect(targetRequests[0].method).toBe('DELETE');
+      expect(targetRequests[0].headers['content-length']).toBe('0');
+      expect(targetRequests[0].headers['content-type']).toBe('text/plain');
+    });
+
+    it('reads an _embedded integrations list and the base_url of the integration', async () => {
+      integrationsList = {
+        _embedded: { integrations: [{ id: INTEGRATION_ID, type: 'blackfire' }] },
+      };
+      integration = { ...(integration as object), base_url: 'https://eu.blackfire.test/' };
+      await safe();
+      expect(signatureFetch.mock.calls[0][0]).toMatch(
+        /^https:\/\/eu\.blackfire\.test\/agent-api\/v1\/signatures\?/
+      );
+    });
+
+    it('never returns nor logs the credentials', async () => {
+      const result = await safe();
+      const output = JSON.stringify(result) + JSON.stringify(logCalls);
+      expect(logCalls.length).toBeGreaterThan(0);
+      expect(output).not.toContain(SERVER_TOKEN);
+      expect(output).not.toContain(SERVER_UUID);
+    });
+  });
+
+  describe('poll', () => {
+    it('retries on 404, empty and in_progress, then returns finished', async () => {
+      profileReplies = [
+        () => json({ message: 'Not Found' }, 404),
+        () => json({ profile: { status_name: 'empty' } }),
+        () => json({ profile: { status_name: 'in_progress' } }),
+        () => json({ profile: { status_name: 'finished' } }),
+      ];
+      expect(parsedText(await safe()).status).toBe('finished');
+      expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([500, 1000, 1500, 2000]);
+    });
+
+    it('returns pending after 15 tries', async () => {
+      profileReplies = [() => json({ profile: { status_name: 'in_progress' } })];
+      const result = parsedText(await safe());
+      expect(result.status).toBe('pending');
+      expect(result.uuid).toBe(SIG_UUID);
+      expect(sleep).toHaveBeenCalledTimes(15);
+      expect(sleep.mock.calls.at(-1)).toEqual([7500]);
+    });
+
+    it('stops on a status other than finished, empty or in_progress', async () => {
+      profileReplies = [() => json({ profile: { status_name: 'failure' } })];
+      await expect(safe()).rejects.toThrow(
+        `Blackfire could not process the profile ${SIG_UUID}: failure.`
+      );
+    });
+
+    it('stops on a reply without profile', async () => {
+      profileReplies = [() => json({ uuid: SIG_UUID })];
+      await expect(safe()).rejects.toThrow(
+        `Blackfire could not process the profile ${SIG_UUID}: undefined.`
+      );
+    });
+
+    it('stops on an HTTP error other than 404', async () => {
+      profileReplies = [() => json({ message: 'boom' }, 500)];
+      await expect(safe()).rejects.toThrow(`Could not read the profile ${SIG_UUID} (HTTP 500).`);
+    });
+
+    it('passes a network error on', async () => {
+      profileReplies = [
+        () => {
+          throw new TypeError('fetch failed');
+        },
+      ];
+      await expect(safe()).rejects.not.toThrow(/Could not read the profile/);
+    });
+
+    it('waits with the real sleep', async () => {
+      jest.useFakeTimers();
+      try {
+        const done = originalSleep(500);
+        jest.advanceTimersByTime(500);
+        await expect(done).resolves.toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  describe('input errors, before any credential read', () => {
+    afterEach(() => {
+      expect(sdkFetch).not.toHaveBeenCalled();
+      expect(signatureFetch).not.toHaveBeenCalled();
+      expect(targetRequests).toHaveLength(0);
+    });
+
+    it('the safe tool refuses POST', async () => {
+      await expect(safe({ method: 'post' })).rejects.toThrow(
+        'create-blackfire-profile accepts GET and HEAD only. Use create-blackfire-profile-unsafe for POST, PUT, PATCH and DELETE.'
+      );
+    });
+
+    it('the unsafe tool refuses GET', async () => {
+      await expect(unsafe({ method: 'GET' })).rejects.toThrow(
+        'create-blackfire-profile-unsafe accepts POST, PUT, PATCH and DELETE only. Use create-blackfire-profile for GET and HEAD.'
+      );
+    });
+
+    it.each([
+      'Host',
+      'cookie',
+      'Content-Length',
+      'X-Blackfire-Query',
+      'x-blackfire-anything',
+      'X-HTTP-Method-Override',
+      'X-HTTP-Method',
+      'X-Method-Override',
+    ])('refuses the header %s', async name => {
+      await expect(safe({ headers: { [name]: 'v' } })).rejects.toThrow(
+        `The header ${name} is not allowed.`
+      );
+    });
+
+    it('refuses http when insecure targets are not allowed', async () => {
+      (blackfireConfig as any).allowInsecureTargets = false;
+      await expect(safe()).rejects.toThrow('The url must use https.');
+    });
+
+    it('refuses another scheme', async () => {
+      await expect(safe({ url: `ftp://${HOST}/` })).rejects.toThrow('The url must use https.');
+    });
+
+    it('refuses a host that is not a route', async () => {
+      await expect(safe({ url: `http://other.example.test:${port}/` })).rejects.toThrow(
+        `other.example.test:${port} is not a route of environment main. Call list-route to get the routes.`
+      );
+    });
+
+    it('refuses another port of a route host, with the default port of the scheme', async () => {
+      await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+        `${HOST}:443 is not a route of environment main. Call list-route to get the routes.`
+      );
+    });
+
+    it('refuses a host that resolves to a private address', async () => {
+      (blackfireConfig as any).allowInsecureTargets = false;
+      routes = { [`https://${HOST}/`]: {} };
+      targetDeps.lookup = jest.fn(async () => [
+        { address: '203.0.113.10', family: 4 },
+        { address: '::ffff:169.254.169.254', family: 6 },
+      ]);
+      await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+        `${HOST} resolves to a private address. Only public routes can be profiled.`
+      );
+    });
+
+    it('gives the DNS error code of a host that does not resolve', async () => {
+      targetDeps.lookup = jest.fn(async () => {
+        throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+      });
+      await expect(safe()).rejects.toThrow(`${url()} could not be reached: ENOTFOUND.`);
+    });
+
+    it('passes another DNS error on', async () => {
+      targetDeps.lookup = jest.fn(async () => {
+        throw new Error('resolver broken');
+      });
+      await expect(safe()).rejects.toThrow('resolver broken');
+    });
+  });
+
+  describe('credential and signature errors', () => {
+    afterEach(() => {
+      expect(targetRequests).toHaveLength(0);
+    });
+
+    it('a project without Blackfire integration', async () => {
+      integrationsList = [{ id: 'github1', type: 'github' }];
+      await expect(safe()).rejects.toThrow(`Project ${P} has no Blackfire integration.`);
+    });
+
+    it('an integrations reply that is not a list', async () => {
+      integrationsList = { count: 0 };
+      await expect(safe()).rejects.toThrow(`Project ${P} has no Blackfire integration.`);
+    });
+
+    it('no credentials for the environment', async () => {
+      integration = { id: INTEGRATION_ID, environments_credentials: { staging: {} } };
+      await expect(safe()).rejects.toThrow(
+        'Blackfire has no credentials for environment main, or you cannot read them.'
+      );
+    });
+
+    it('no environments_credentials at all', async () => {
+      integration = { id: INTEGRATION_ID };
+      await expect(safe()).rejects.toThrow('Blackfire has no credentials for environment main');
+    });
+
+    it('a signature reply other than 201, without its body', async () => {
+      signatureFetch.mockImplementation(async () => json({ error: SERVER_TOKEN }, 403));
+      const error = (await safe().catch(e => e)) as Error;
+      expect(error.message).toBe('Blackfire refused the signature request (HTTP 403).');
+      expect(error.message).not.toContain(SERVER_TOKEN);
+    });
+
+    it('a 201 signature reply without signature', async () => {
+      signatureFetch.mockImplementation(async () => json({ signatures: [] }, 201));
+      await expect(safe()).rejects.toThrow('Blackfire refused the signature request (HTTP 201).');
+    });
+  });
+
+  describe('target errors', () => {
+    it('X-Blackfire-Error', async () => {
+      handler = (_req, res) => {
+        res.writeHead(200, { 'X-Blackfire-Error': '101 Invalid signature' });
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow(
+        'Blackfire did not profile the request: 101 Invalid signature'
+      );
+    });
+
+    it('a redirect is not followed', async () => {
+      handler = (_req, res) => {
+        res.writeHead(302, { Location: `http://${HOST}:${port}/login` });
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow(
+        `${url()} answered with a redirect to http://${HOST}:${port}/login. Profile the final URL.`
+      );
+      expect(targetRequests).toHaveLength(1);
+    });
+
+    it('no Blackfire header', async () => {
+      handler = (_req, res) => {
+        res.writeHead(200);
+        res.end('ok');
+      };
+      await expect(safe()).rejects.toThrow(
+        'The request was not profiled: the app sent no Blackfire header. Check that the Blackfire probe is installed and that the framework is instrumented.'
+      );
+    });
+
+    it('the time limit', async () => {
+      timing.requestTimeoutMs = 50;
+      handler = () => {
+        // Never answers.
+      };
+      await expect(safe()).rejects.toThrow(`${url()} did not answer in 60 s.`);
+      expect(sdkFetch.mock.calls.some(([u]) => u.includes('/observability/'))).toBe(false);
+    });
+
+    it('a connection error', async () => {
+      const closed = createServer();
+      await new Promise<void>(resolve => closed.listen(0, '127.0.0.1', resolve));
+      const closedPort = (closed.address() as AddressInfo).port;
+      await new Promise(resolve => closed.close(resolve));
+      routes = { [`http://${HOST}:${closedPort}/`]: {} };
+      const target = `http://${HOST}:${closedPort}/`;
+      await expect(safe({ url: target })).rejects.toThrow(
+        `${target} could not be reached: ECONNREFUSED.`
+      );
+    });
+
+    it('a TLS error', async () => {
+      routes = { [`https://${HOST}:${port}/`]: {} };
+      const target = `https://${HOST}:${port}/`;
+      await expect(safe({ url: target })).rejects.toThrow(
+        new RegExp(`^${target.replace(/[.]/g, '\\.')} could not be reached: [A-Z_]+\\.$`)
+      );
+    });
+  });
+});

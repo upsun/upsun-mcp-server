@@ -2,7 +2,7 @@
  * Tests for application configuration module
  */
 
-import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { appConfig, getConfigSummary, otelConfig } from '../../src/core/config.js';
 
 describe('Configuration Module', () => {
@@ -141,6 +141,42 @@ describe('Configuration Module', () => {
       if (headerCount > 0 && otelConfig.exporterType === 'otlp') {
         expect(summary).toContain(`${headerCount} headers`);
       }
+    });
+
+    it('should include the Blackfire configuration', () => {
+      const summary = getConfigSummary();
+      expect(summary).toContain('Blackfire:');
+      expect(summary).toContain('Allow Insecure Targets:');
+    });
+  });
+
+  describe('blackfireConfig', () => {
+    beforeEach(() => {
+      jest.resetModules();
+      process.env = { ...originalEnv, SKIP_DOTENV_LOAD: 'true' };
+      delete process.env.BLACKFIRE_URL;
+      delete process.env.BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS;
+    });
+
+    it('defaults to blackfire.io and refuses insecure targets', async () => {
+      const { blackfireConfig } = await import('../../src/core/config.js');
+      expect(blackfireConfig.baseUrl).toBe('https://blackfire.io');
+      expect(blackfireConfig.allowInsecureTargets).toBe(false);
+    });
+
+    it('reads BLACKFIRE_URL and BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS', async () => {
+      process.env.BLACKFIRE_URL = 'http://127.0.0.1:9999';
+      process.env.BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS = 'true';
+      const { blackfireConfig, getConfigSummary } = await import('../../src/core/config.js');
+      expect(blackfireConfig.baseUrl).toBe('http://127.0.0.1:9999');
+      expect(blackfireConfig.allowInsecureTargets).toBe(true);
+      expect(getConfigSummary()).toContain('Blackfire URL: http://127.0.0.1:9999');
+    });
+
+    it('treats any other value as false', async () => {
+      process.env.BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS = 'yes';
+      const { blackfireConfig } = await import('../../src/core/config.js');
+      expect(blackfireConfig.allowInsecureTargets).toBe(false);
     });
   });
 });
