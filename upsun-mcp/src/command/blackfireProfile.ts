@@ -8,8 +8,9 @@
  */
 
 import { randomInt } from 'node:crypto';
-import http, { type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
+import http, { type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http';
 import https from 'node:https';
+import type { LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { BlackfireProfilingApi, ThirdPartyIntegrationsApi } from 'upsun-sdk-node';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
@@ -43,6 +44,15 @@ const FORBIDDEN_HEADERS = new Set([
   'x-http-method-override',
   'x-http-method',
   'x-method-override',
+  // Framing and hop-by-hop headers: the tool frames the body itself.
+  'transfer-encoding',
+  'te',
+  'trailer',
+  'connection',
+  'keep-alive',
+  'upgrade',
+  'proxy-connection',
+  'expect',
 ]);
 
 const POLL_TRIES = 15;
@@ -51,7 +61,7 @@ const RETRY_STATUSES = ['empty', 'in_progress'];
 /** Waits and time limits, replaceable in tests. */
 export const timing = {
   sleep: (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms)),
-  /** Time limit of the profiled request; the error text says 60 s. */
+  /** Time limit of the signature request and of the profiled request; the error text says 60 s. */
   requestTimeoutMs: 60_000,
 };
 
@@ -101,13 +111,33 @@ export function buildBlackfireQuery(signature: BlackfireSignature, title?: strin
   return query;
 }
 
-function checkHeaders(headers: Record<string, string> | undefined): void {
-  for (const name of Object.keys(headers ?? {})) {
+/** Refuses a header that `http.request` would refuse, so that no signature is used up. */
+function checkHeaderSyntax(name: string, value: string): void {
+  try {
+    http.validateHeaderName(name);
+    http.validateHeaderValue(name, value);
+  } catch {
+    throw new Error(`The header ${name} has an invalid name or value.`);
+  }
+}
+
+function checkHeaders(input: ProfileInput): void {
+  for (const [name, value] of Object.entries(input.headers ?? {})) {
     const lower = name.toLowerCase();
     if (FORBIDDEN_HEADERS.has(lower) || lower.startsWith('x-blackfire-')) {
       throw new Error(`The header ${name} is not allowed.`);
     }
+    checkHeaderSyntax(name, value);
   }
+  if (input.content_type !== undefined) {
+    checkHeaderSyntax('Content-Type', input.content_type);
+  }
+}
+
+function allowedScheme(url: URL): boolean {
+  return (
+    url.protocol === 'https:' || (blackfireConfig.allowInsecureTargets && url.protocol === 'http:')
+  );
 }
 
 function effectivePort(url: URL): string {
@@ -117,8 +147,7 @@ function effectivePort(url: URL): string {
 /** Checks the scheme and the route of the URL. */
 async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL> {
   const url = new URL(input.url);
-  const insecure = blackfireConfig.allowInsecureTargets && url.protocol === 'http:';
-  if (url.protocol !== 'https:' && !insecure) {
+  if (!allowedScheme(url)) {
     throw new Error('The url must use https.');
   }
   const host = url.hostname.toLowerCase();
@@ -184,24 +213,55 @@ async function readCredentials(
   };
 }
 
+/**
+ * The signature endpoint of the Blackfire base URL. A project admin sets the base URL, so it gets
+ * the checks of the profiled URL: https, and no private address.
+ */
+async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: LookupAddress }> {
+  let url: URL;
+  try {
+    url = new URL(
+      `${baseUrl.replace(/\/+$/, '')}/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120`
+    );
+  } catch {
+    throw new Error('The Blackfire base URL is not valid.');
+  }
+  if (!allowedScheme(url)) {
+    throw new Error('The Blackfire base URL must use https.');
+  }
+  try {
+    return { url, target: await resolveTarget(url.hostname, blackfireConfig.allowInsecureTargets) };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code) {
+      throw new Error(`Blackfire could not be reached: ${code}.`, { cause: error });
+    }
+    throw new Error(`The Blackfire base URL ${url.hostname} resolves to a private address.`, {
+      cause: error,
+    });
+  }
+}
+
 /** Gets one signature from the Blackfire agent API. */
 async function requestSignature(credentials: Credentials): Promise<BlackfireSignature> {
-  const base = credentials.baseUrl.replace(/\/+$/, '');
+  const { url, target } = await signatureEndpoint(credentials.baseUrl);
   const basic = Buffer.from(`${credentials.serverUuid}:${credentials.serverToken}`).toString(
     'base64'
   );
-  const response = await fetch(
-    `${base}/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Basic ${basic}`, Accept: 'application/json' },
-    }
-  );
+  const response = await sendPinned('Blackfire', url, target, 'POST', {
+    Authorization: `Basic ${basic}`,
+    Accept: 'application/json',
+  });
+  const refused = new Error(`Blackfire refused the signature request (HTTP ${response.status}).`);
   if (response.status !== 201) {
-    await response.body?.cancel();
-    throw new Error(`Blackfire refused the signature request (HTTP ${response.status}).`);
+    throw refused;
   }
-  const body: unknown = await response.json();
+  let body: unknown;
+  try {
+    body = JSON.parse(response.body);
+  } catch {
+    throw refused;
+  }
   const signature =
     isObject(body) && Array.isArray(body.signatures) ? body.signatures[0] : undefined;
   if (
@@ -210,24 +270,23 @@ async function requestSignature(credentials: Credentials): Promise<BlackfireSign
     typeof signature.signature !== 'string' ||
     typeof signature.query_string !== 'string'
   ) {
-    throw new Error(`Blackfire refused the signature request (HTTP ${response.status}).`);
+    throw refused;
   }
   return signature as unknown as BlackfireSignature;
 }
 
 /** Reads the response headers of the profiled request, and returns its HTTP status. */
-function profiledStatus(rawUrl: string, res: IncomingMessage): number {
-  const status = res.statusCode ?? 0;
-  if (res.headers['x-blackfire-response'] !== undefined) {
+function profiledStatus(rawUrl: string, status: number, headers: IncomingHttpHeaders): number {
+  if (headers['x-blackfire-response'] !== undefined) {
     return status;
   }
-  const error = res.headers['x-blackfire-error'];
+  const error = headers['x-blackfire-error'];
   if (error !== undefined) {
     throw new Error(`Blackfire did not profile the request: ${error}`);
   }
   if (status >= 300 && status < 400) {
     throw new Error(
-      `${rawUrl} answered with a redirect to ${res.headers.location}. Profile the final URL.`
+      `${rawUrl} answered with a redirect to ${headers.location}. Profile the final URL.`
     );
   }
   throw new Error(
@@ -236,21 +295,30 @@ function profiledStatus(rawUrl: string, res: IncomingMessage): number {
   );
 }
 
+interface PinnedResponse {
+  status: number;
+  headers: IncomingHttpHeaders;
+  /** Empty unless `readBody` is true. */
+  body: string;
+}
+
 /**
- * Sends one request to the checked address, follows no redirect, discards the body, and returns
- * the HTTP status of a profiled response.
+ * Sends one request to the checked address of `url` and follows no redirect. With `readBody`
+ * false, it answers at the response headers and discards the body. `label` names the server in
+ * the errors.
  */
-function sendProfiledRequest(
-  rawUrl: string,
+function sendPinned(
+  label: string,
   url: URL,
   target: { address: string; family: number },
   method: string,
   headers: OutgoingHttpHeaders,
-  body: string | undefined
-): Promise<number> {
+  body?: string,
+  readBody = true
+): Promise<PinnedResponse> {
   const secure = url.protocol === 'https:';
   const hostname = url.hostname.replace(/^\[(.*)\]$/, '$1');
-  return new Promise<number>((resolve, reject) => {
+  return new Promise<PinnedResponse>((resolve, reject) => {
     let settled = false;
     const settle = (action: () => void): void => {
       if (!settled) {
@@ -266,32 +334,33 @@ function sendProfiledRequest(
         path: `${url.pathname}${url.search}`,
         method,
         headers,
-        // The TLS server name stays the route host; an IP address takes no server name.
+        // The TLS server name stays the URL host; an IP address takes no server name.
         ...(secure && !isIP(hostname) ? { servername: hostname } : {}),
         lookup: pinnedLookup(target.address, target.family),
         // No pooled socket: each request connects to the checked address.
         agent: false,
       },
       res => {
-        res.resume();
-        settle(() => {
-          try {
-            resolve(profiledStatus(rawUrl, res));
-          } catch (error) {
-            reject(error);
-          }
-        });
+        const reply = { status: res.statusCode ?? 0, headers: res.headers, body: '' };
+        if (!readBody) {
+          res.resume();
+          settle(() => resolve(reply));
+          return;
+        }
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => (reply.body += chunk));
+        res.on('end', () => settle(() => resolve(reply)));
       }
     );
-    // The time limit also bounds the discarded body: a body that never ends is cut at the limit.
+    // The time limit also bounds a body that never ends: it is cut at the limit.
     const timer = setTimeout(() => {
-      settle(() => reject(new Error(`${rawUrl} did not answer in 60 s.`)));
+      settle(() => reject(new Error(`${label} did not answer in 60 s.`)));
       request.destroy();
     }, timing.requestTimeoutMs);
     request.on('close', () => clearTimeout(timer));
     request.on('error', (error: NodeJS.ErrnoException) => {
       settle(() =>
-        reject(new Error(`${rawUrl} could not be reached: ${error.code ?? error.message}.`))
+        reject(new Error(`${label} could not be reached: ${error.code ?? error.message}.`))
       );
     });
     request.end(body);
@@ -348,7 +417,7 @@ async function createProfile(
   if (!allowedMethods.includes(method)) {
     throw new Error(METHOD_ERRORS[toolName]);
   }
-  checkHeaders(input.headers);
+  checkHeaders(input);
   const url = await checkRoute(adapter, input);
   let target;
   try {
@@ -387,7 +456,8 @@ async function createProfile(
     }
   }
 
-  const httpStatus = await sendProfiledRequest(input.url, url, target, method, headers, body);
+  const response = await sendPinned(input.url, url, target, method, headers, body, false);
+  const httpStatus = profiledStatus(input.url, response.status, response.headers);
   const status = await pollProfile(
     adapter,
     input.project_id,
@@ -427,7 +497,9 @@ const commonShape = {
   headers: z
     .record(z.string(), z.string())
     .optional()
-    .describe('Extra request headers. Host, Cookie, Content-Length and X-Blackfire-* are refused.'),
+    .describe(
+      'Extra request headers. Host, Cookie, Content-Length, X-Blackfire-*, method overrides, and framing or hop-by-hop headers are refused.'
+    ),
 };
 
 /**

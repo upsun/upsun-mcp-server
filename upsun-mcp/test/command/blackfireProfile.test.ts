@@ -44,7 +44,9 @@ const SERVER_UUID = 'c0ffee00-1111-4222-8333-444455556666';
 const SERVER_TOKEN = 'secret-server-token-0123456789abcdef';
 const SIG_UUID = '0b8e7d2c-5f4a-4c3b-9a1e-6d2f8c7b4a10';
 const PROFILE_HREF = `https://blackfire.test/profiles/${SIG_UUID}/graph`;
-const BLACKFIRE_BASE = 'https://blackfire.test';
+const BLACKFIRE_HOST = 'blackfire.test';
+const SIGNATURE_PATH =
+  '/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120';
 
 const signature = {
   uuid: SIG_UUID,
@@ -53,6 +55,11 @@ const signature = {
   options: { aggreg_samples: 1, timespan_threshold_ratio: 0.1 },
   _links: { profile: { href: PROFILE_HREF } },
   expires: 1793000120,
+};
+
+const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
 };
 
 const json = (body: unknown, status = 200): Response =>
@@ -77,10 +84,13 @@ describe('Blackfire profile Command Module', () => {
   let port: number;
   let handler: Handler;
   let targetRequests: TargetRequest[];
+  let blackfire: Server;
+  let blackfirePort: number;
+  let signatureHandler: Handler;
+  let signatureRequests: TargetRequest[];
   let callbacks: Record<string, (input: Record<string, unknown>) => Promise<any>>;
   let configs: Record<string, any>;
   let sdkFetch: jest.Mock<(input: string, init?: RequestInit) => Promise<Response>>;
-  let signatureFetch: jest.SpiedFunction<typeof fetch>;
   let profileReplies: (() => Response)[];
   let integrationsList: unknown;
   let integration: unknown;
@@ -101,11 +111,19 @@ describe('Blackfire profile Command Module', () => {
     });
     await new Promise<void>(resolve => target.listen(0, '127.0.0.1', resolve));
     port = (target.address() as AddressInfo).port;
+    blackfire = createServer((req, res) => {
+      signatureRequests.push({ method: req.method, url: req.url, headers: req.headers, body: '' });
+      signatureHandler(req, res);
+    });
+    await new Promise<void>(resolve => blackfire.listen(0, '127.0.0.1', resolve));
+    blackfirePort = (blackfire.address() as AddressInfo).port;
   });
 
   afterAll(async () => {
-    target.closeAllConnections();
-    await new Promise(resolve => target.close(resolve));
+    for (const server of [target, blackfire]) {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 
   function register(mode = true): void {
@@ -133,7 +151,9 @@ describe('Blackfire profile Command Module', () => {
     targetRequests = [];
     handler = profiled;
     (blackfireConfig as any).allowInsecureTargets = true;
-    (blackfireConfig as any).baseUrl = BLACKFIRE_BASE;
+    (blackfireConfig as any).baseUrl = `http://${BLACKFIRE_HOST}:${blackfirePort}`;
+    signatureRequests = [];
+    signatureHandler = (_req, res) => sendJson(res, 201, { signatures: [signature] });
     routes = {
       [`http://${HOST}:${port}/`]: { type: 'upstream', primary: true },
       'not a url': { type: 'redirect' },
@@ -167,9 +187,6 @@ describe('Blackfire profile Command Module', () => {
       }
       return json({ message: 'Not Found' }, 404);
     });
-    signatureFetch = jest
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => json({ signatures: [signature] }, 201));
     targetDeps.lookup = jest.fn(async () => [{ address: '127.0.0.1', family: 4 }]);
     sleep = jest.fn(async () => {});
     timing.sleep = sleep;
@@ -264,12 +281,14 @@ describe('Blackfire profile Command Module', () => {
       expect(request.headers.cookie).toMatch(/^__blackfire=NO_CACHE\d+$/);
       expect(request.headers['content-length']).toBeUndefined();
 
-      const [signatureUrl, init] = signatureFetch.mock.calls[0] as [string, RequestInit];
-      expect(signatureUrl).toBe(
-        `${BLACKFIRE_BASE}/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120`
-      );
-      expect(init.method).toBe('POST');
-      expect((init.headers as Record<string, string>).Authorization).toBe(
+      // The Blackfire host is not in the real DNS either: the signature request is pinned too.
+      expect(targetDeps.lookup).toHaveBeenCalledWith(BLACKFIRE_HOST);
+      expect(signatureRequests).toHaveLength(1);
+      const [signatureRequest] = signatureRequests;
+      expect(signatureRequest.method).toBe('POST');
+      expect(signatureRequest.url).toBe(SIGNATURE_PATH);
+      expect(signatureRequest.headers.host).toBe(`${BLACKFIRE_HOST}:${blackfirePort}`);
+      expect(signatureRequest.headers.authorization).toBe(
         `Basic ${Buffer.from(`${SERVER_UUID}:${SERVER_TOKEN}`).toString('base64')}`
       );
     });
@@ -332,11 +351,14 @@ describe('Blackfire profile Command Module', () => {
       integrationsList = {
         _embedded: { integrations: [{ id: INTEGRATION_ID, type: 'blackfire' }] },
       };
-      integration = { ...(integration as object), base_url: 'https://eu.blackfire.test/' };
+      integration = {
+        ...(integration as object),
+        base_url: `http://eu.blackfire.test:${blackfirePort}/`,
+      };
       await safe();
-      expect(signatureFetch.mock.calls[0][0]).toMatch(
-        /^https:\/\/eu\.blackfire\.test\/agent-api\/v1\/signatures\?/
-      );
+      expect(signatureRequests).toHaveLength(1);
+      expect(signatureRequests[0].url).toBe(SIGNATURE_PATH);
+      expect(signatureRequests[0].headers.host).toBe(`eu.blackfire.test:${blackfirePort}`);
     });
 
     it('never returns nor logs the credentials', async () => {
@@ -412,7 +434,7 @@ describe('Blackfire profile Command Module', () => {
   describe('input errors, before any credential read', () => {
     afterEach(() => {
       expect(sdkFetch).not.toHaveBeenCalled();
-      expect(signatureFetch).not.toHaveBeenCalled();
+      expect(signatureRequests).toHaveLength(0);
       expect(targetRequests).toHaveLength(0);
     });
 
@@ -437,9 +459,32 @@ describe('Blackfire profile Command Module', () => {
       'X-HTTP-Method-Override',
       'X-HTTP-Method',
       'X-Method-Override',
+      'Transfer-Encoding',
+      'TE',
+      'Trailer',
+      'Connection',
+      'Keep-Alive',
+      'Upgrade',
+      'Proxy-Connection',
+      'Expect',
     ])('refuses the header %s', async name => {
       await expect(safe({ headers: { [name]: 'v' } })).rejects.toThrow(
         `The header ${name} is not allowed.`
+      );
+    });
+
+    it.each([
+      ['a name with a space', 'X Name', 'v'],
+      ['a value with CR LF', 'X-Name', 'a\r\nX-Injected: 1'],
+    ])('refuses a header with %s', async (_case, name, value) => {
+      await expect(safe({ headers: { [name]: value } })).rejects.toThrow(
+        `The header ${name} has an invalid name or value.`
+      );
+    });
+
+    it('refuses a content_type with CR LF', async () => {
+      await expect(unsafe({ content_type: 'text/plain\r\nX-Injected: 1' })).rejects.toThrow(
+        'The header Content-Type has an invalid name or value.'
       );
     });
 
@@ -519,15 +564,109 @@ describe('Blackfire profile Command Module', () => {
     });
 
     it('a signature reply other than 201, without its body', async () => {
-      signatureFetch.mockImplementation(async () => json({ error: SERVER_TOKEN }, 403));
+      signatureHandler = (_req, res) => sendJson(res, 403, { error: SERVER_TOKEN });
       const error = (await safe().catch(e => e)) as Error;
       expect(error.message).toBe('Blackfire refused the signature request (HTTP 403).');
       expect(error.message).not.toContain(SERVER_TOKEN);
     });
 
     it('a 201 signature reply without signature', async () => {
-      signatureFetch.mockImplementation(async () => json({ signatures: [] }, 201));
+      signatureHandler = (_req, res) => sendJson(res, 201, { signatures: [] });
       await expect(safe()).rejects.toThrow('Blackfire refused the signature request (HTTP 201).');
+    });
+
+    it('a 201 signature reply that is not JSON', async () => {
+      signatureHandler = (_req, res) => {
+        res.writeHead(201);
+        res.end('<html>');
+      };
+      await expect(safe()).rejects.toThrow('Blackfire refused the signature request (HTTP 201).');
+    });
+
+    it('a redirect of the signature endpoint is not followed', async () => {
+      signatureHandler = (_req, res) => {
+        res.writeHead(302, { Location: `http://${BLACKFIRE_HOST}:${blackfirePort}/elsewhere` });
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow('Blackfire refused the signature request (HTTP 302).');
+      expect(signatureRequests).toHaveLength(1);
+    });
+
+    it('the time limit of the signature request', async () => {
+      timing.requestTimeoutMs = 50;
+      signatureHandler = () => {
+        // Never answers.
+      };
+      await expect(safe()).rejects.toThrow('Blackfire did not answer in 60 s.');
+    });
+
+    it('a signature reply that stops early', async () => {
+      signatureHandler = (_req, res) => {
+        res.writeHead(201, { 'Content-Length': '100' });
+        res.write('{"signatures"');
+        res.destroy();
+      };
+      await expect(safe()).rejects.toThrow('Blackfire could not be reached: ECONNRESET.');
+    });
+
+    it('a connection error of the signature request', async () => {
+      const closed = createServer();
+      await new Promise<void>(resolve => closed.listen(0, '127.0.0.1', resolve));
+      const closedPort = (closed.address() as AddressInfo).port;
+      await new Promise(resolve => closed.close(resolve));
+      integration = {
+        ...(integration as object),
+        base_url: `http://${BLACKFIRE_HOST}:${closedPort}`,
+      };
+      await expect(safe()).rejects.toThrow('Blackfire could not be reached: ECONNREFUSED.');
+    });
+
+    it('a base URL that is not a URL', async () => {
+      integration = { ...(integration as object), base_url: 'not a url' };
+      await expect(safe()).rejects.toThrow('The Blackfire base URL is not valid.');
+      expect(signatureRequests).toHaveLength(0);
+    });
+
+    it('a base URL that does not resolve', async () => {
+      targetDeps.lookup = jest.fn(async (host: string) => {
+        if (host === BLACKFIRE_HOST) {
+          throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+        }
+        return [{ address: '127.0.0.1', family: 4 }];
+      });
+      await expect(safe()).rejects.toThrow('Blackfire could not be reached: ENOTFOUND.');
+    });
+
+    describe('when insecure targets are not allowed', () => {
+      beforeEach(() => {
+        (blackfireConfig as any).allowInsecureTargets = false;
+        routes = { [`https://${HOST}/`]: {} };
+        targetDeps.lookup = jest.fn(async (host: string) =>
+          host === 'internal.example.test'
+            ? [{ address: '10.0.0.5', family: 4 }]
+            : [{ address: '203.0.113.10', family: 4 }]
+        );
+      });
+
+      afterEach(() => {
+        expect(signatureRequests).toHaveLength(0);
+      });
+
+      // A project admin sets base_url: an http one would send the credentials in clear text.
+      it('refuses an http base URL', async () => {
+        integration = { ...(integration as object), base_url: 'http://blackfire.example.test' };
+        await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+          'The Blackfire base URL must use https.'
+        );
+      });
+
+      // A project admin sets base_url: it must not reach the private network of the server.
+      it('refuses a base URL that resolves to a private address', async () => {
+        integration = { ...(integration as object), base_url: 'https://internal.example.test' };
+        await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+          'The Blackfire base URL internal.example.test resolves to a private address.'
+        );
+      });
     });
   });
 

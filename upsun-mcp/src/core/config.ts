@@ -141,7 +141,7 @@ export const blackfireConfig = {
   /** Base URL of Blackfire, when the project integration gives none */
   baseUrl: process.env.BLACKFIRE_URL || 'https://blackfire.io',
 
-  /** Tests only: let the profiled URL use http and resolve to a private or loopback address */
+  /** Tests only: let the profiled URL and the Blackfire URL use http and private or loopback addresses */
   allowInsecureTargets: parseBoolean(process.env.BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS, false),
 } as const;
 
