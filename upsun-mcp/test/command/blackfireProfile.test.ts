@@ -9,9 +9,11 @@ import {
   afterEach,
 } from '@jest/globals';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { Configuration } from 'upsun-sdk-node';
 import type { McpAdapter } from '../../src/core/adapter.js';
+import { TEST_TLS_CERT, TEST_TLS_KEY } from '../helpers/tls.js';
 import { BASE_PATH, parsedText } from '../helpers/tool-registry.js';
 
 const logCalls: unknown[][] = [];
@@ -368,6 +370,45 @@ describe('Blackfire profile Command Module', () => {
         res.end(body + ' '.repeat(64 * 1024 - Buffer.byteLength(body)));
       };
       expect(parsedText(await safe()).status).toBe('finished');
+    });
+
+    // Production accepts https only: the TLS server name must stay the URL host, not the IP.
+    it('profiles over https, with the URL host as TLS server name for both requests', async () => {
+      const serverNames: Record<string, string | false> = {};
+      const listen = async (name: string, onRequest: Handler): Promise<https.Server> => {
+        const server = https.createServer({ key: TEST_TLS_KEY, cert: TEST_TLS_CERT }, onRequest);
+        server.on('secureConnection', socket => (serverNames[name] = socket.servername));
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        return server;
+      };
+      const portOf = (server: https.Server): number => (server.address() as AddressInfo).port;
+      const secureTarget = await listen('target', profiled);
+      const secureBlackfire = await listen('blackfire', (_req, res) =>
+        sendJson(res, 201, { signatures: [signature] })
+      );
+      const request = https.request;
+      // Trusts the test certificate; every other option is the one of the code under test.
+      jest
+        .spyOn(https, 'request')
+        .mockImplementation(((options: https.RequestOptions, callback: never) =>
+          request({ ...options, ca: TEST_TLS_CERT }, callback)) as never);
+      try {
+        const targetUrl = `https://${HOST}:${portOf(secureTarget)}/page`;
+        routes = { [`https://${HOST}:${portOf(secureTarget)}/`]: {} };
+        integration = {
+          ...(integration as object),
+          base_url: `https://${BLACKFIRE_HOST}:${portOf(secureBlackfire)}`,
+        };
+        const result = parsedText(await safe({ url: targetUrl }));
+        expect(result.status).toBe('finished');
+        expect(result.http_status).toBe(200);
+        expect(serverNames).toEqual({ target: HOST, blackfire: BLACKFIRE_HOST });
+      } finally {
+        for (const server of [secureTarget, secureBlackfire]) {
+          server.closeAllConnections();
+          await new Promise(resolve => server.close(resolve));
+        }
+      }
     });
 
     it('never returns nor logs the credentials', async () => {
