@@ -147,9 +147,8 @@ const LOG_ROW_FIELDS = [
 
 type LogRow = Record<string, unknown>;
 
-interface LogQueryBody {
-  data: LogRow[];
-  [key: string]: unknown;
+function isLogRow(value: unknown): value is LogRow {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function compactRow(row: LogRow): LogRow {
@@ -160,6 +159,15 @@ function compactRow(row: LogRow): LogRow {
     }
   }
   return out;
+}
+
+function compactBody(body: unknown): unknown {
+  if (!isLogRow(body) || !Array.isArray(body.data) || !body.data.every(isLogRow)) {
+    throw new Error(
+      'Unexpected log query response: `data` is not a list of entries. Set `full: true` to see the raw response.'
+    );
+  }
+  return { ...body, data: body.data.map(compactRow) };
 }
 
 /**
@@ -205,7 +213,7 @@ export function registerLog(adapter: McpAdapter): void {
         'Get the log entries of an environment. Each page has 100 entries. ' +
         'When `_has_more_results` is true, pass `_cursor` as `cursor` to get the next page. ' +
         `Each entry has only ${LOG_ROW_FIELDS.join(', ')}. ` +
-        'Set `full: true` to also get cursor, host, container_id, context, infrastructure_tags and metadata. ' +
+        'Set `full: true` to get all the fields of each entry, such as cursor, host, container_id, context, infrastructure_tags and metadata. ' +
         FILTER_HELP +
         LOG_FACTS,
       inputSchema: {
@@ -229,9 +237,9 @@ export function registerLog(adapter: McpAdapter): void {
         cursor: input.cursor,
         order: input.order,
       });
-      const result = (await response.raw.json()) as LogQueryBody;
+      const result = await response.raw.json();
 
-      return Response.json(input.full ? result : { ...result, data: result.data.map(compactRow) });
+      return Response.json(input.full ? result : compactBody(result));
     })
   );
 }

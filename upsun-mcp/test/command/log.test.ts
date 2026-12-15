@@ -351,6 +351,23 @@ describe('Log Command Module', () => {
       ]);
     });
 
+    it.each([
+      ['data is missing', { _has_more_results: false }],
+      ['data is null', { data: null }],
+      ['an entry is not an object', { data: [null] }],
+    ])('names the bad response when %s, without full', async (_case, body) => {
+      respondWith(200, body);
+
+      await expect(
+        toolCallbacks['query-environment-log']({
+          project_id: 'abcdefghijklm',
+          environment_name: 'main',
+          from: 1,
+          to: 2,
+        })
+      ).rejects.toThrow('Unexpected log query response');
+    });
+
     it('returns the raw API body when full is true', async () => {
       respondWith(200, queryBody);
 
