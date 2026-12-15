@@ -47,7 +47,7 @@ You don't need to install or run anything locally unless you're developing or cu
 ### 🔭 Observability
 - **get-environment-observability**: Get the Observability entrypoint of an environment, with `services` and `available_tools`. Call it first.
 - **get-environment-log-overview**: Get the log severity counts per time slot of an environment
-- **query-environment-log**: Get the log entries of an environment, 100 per page. Use `_cursor` as `cursor` to get the next page.
+- **query-environment-log**: Get the log entries of an environment, 100 per page. Use `_cursor` as `cursor` to get the next page. Each entry has only the fields an agent reads; `full: true` returns all fields.
 - **get-environment-http-breakdown**: Get the HTTP traffic of an environment, grouped by URL, IP or user agent
 - **get-environment-resources**: Get the resources (CPU, memory, disk, pressure) of an environment or of one service
 - **get-environment-server-metrics**: Get the Blackfire server metrics or the PHP caches of an environment

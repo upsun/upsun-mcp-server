@@ -66,9 +66,22 @@ describe('query-environment-log', () => {
     expect(next._has_more_results).toBe(false);
   });
 
-  it('keeps the pagination fields without full', async () => {
+  it('keeps the pagination fields and returns compact entries without full', async () => {
     const result = await h.session.callJson('query-environment-log', range);
     expect(result).toMatchObject({ _has_more_results: true, _cursor: expect.any(String) });
+    expect(Object.keys(result.data[0]).sort()).toEqual(
+      [
+        'command',
+        'container_image',
+        'content',
+        'datetime',
+        'instance',
+        'log_kind',
+        'service',
+        'severity',
+        'unit',
+      ].sort()
+    );
   });
 
   it('filters by log kind', async () => {

@@ -35,8 +35,18 @@ const queryBody = {
       cursor: 'c1',
       datetime: '2026-11-17T09:00:00Z',
       severity: 'ERROR',
-      content: 'boom',
+      log_kind: 'application',
       service: 'app',
+      unit: 'app.service',
+      instance: 'app.0',
+      host: 'web-0',
+      command: 'php-fpm',
+      container_id: 'c0ffee',
+      container_image: 'php:8.4',
+      content: 'boom',
+      context: 'ctx',
+      infrastructure_tags: { 'container.service': 'app' },
+      metadata: { cursor: 'c1' },
       _links: { self: { href: '/entry' } },
     },
   ],
@@ -159,6 +169,21 @@ describe('Log Command Module', () => {
     );
   });
 
+  it('tells the agent which entry fields query-environment-log removes and how to get them', () => {
+    const description = toolConfigs['query-environment-log'].description;
+    for (const field of [
+      'cursor',
+      'host',
+      'container_id',
+      'context',
+      'infrastructure_tags',
+      'metadata',
+    ]) {
+      expect(description).toContain(field);
+    }
+    expect(description).toContain('`full: true`');
+  });
+
   describe('get-environment-log-overview', () => {
     it('maps the tool inputs to the overview route and its query parameters', async () => {
       respondWith(200, overviewBody);
@@ -277,7 +302,7 @@ describe('Log Command Module', () => {
       expect(url.searchParams.get('order')).toBe('ASC');
     });
 
-    it('keeps the pagination keys and strips _links from each entry by default', async () => {
+    it('keeps the envelope and only the agent-facing fields of each entry by default', async () => {
       respondWith(200, queryBody);
 
       const result = await toolCallbacks['query-environment-log']({
@@ -290,17 +315,40 @@ describe('Log Command Module', () => {
       expect(parsedText(result)).toEqual({
         data: [
           {
-            cursor: 'c1',
             datetime: '2026-11-17T09:00:00Z',
             severity: 'ERROR',
-            content: 'boom',
+            log_kind: 'application',
             service: 'app',
+            unit: 'app.service',
+            instance: 'app.0',
+            command: 'php-fpm',
+            container_image: 'php:8.4',
+            content: 'boom',
           },
         ],
         _has_more_results: true,
         _cursor: 'next-cursor',
         _links: queryBody._links,
       });
+    });
+
+    // The API omits optional fields; a compact entry must not gain them.
+    it('adds no key that the API entry does not have', async () => {
+      respondWith(200, {
+        ...queryBody,
+        data: [{ cursor: 'c2', datetime: '2026-11-17T09:00:10Z', severity: 'INFO', content: 'ok' }],
+      });
+
+      const result = await toolCallbacks['query-environment-log']({
+        project_id: 'abcdefghijklm',
+        environment_name: 'main',
+        from: 1,
+        to: 2,
+      });
+
+      expect(parsedText(result).data).toEqual([
+        { datetime: '2026-11-17T09:00:10Z', severity: 'INFO', content: 'ok' },
+      ]);
     });
 
     it('returns the raw API body when full is true', async () => {

@@ -133,6 +133,35 @@ function toSdkRequest(input: LogFilterInput): LogsOverviewRequest {
   };
 }
 
+const LOG_ROW_FIELDS = [
+  'datetime',
+  'severity',
+  'log_kind',
+  'service',
+  'unit',
+  'instance',
+  'command',
+  'container_image',
+  'content',
+] as const;
+
+type LogRow = Record<string, unknown>;
+
+interface LogQueryBody {
+  data: LogRow[];
+  [key: string]: unknown;
+}
+
+function compactRow(row: LogRow): LogRow {
+  const out: LogRow = {};
+  for (const field of LOG_ROW_FIELDS) {
+    if (field in row) {
+      out[field] = row[field];
+    }
+  }
+  return out;
+}
+
 /**
  * Registers the log tools with the MCP server:
  * - get-environment-log-overview: severity counts per time slot of an environment
@@ -175,6 +204,8 @@ export function registerLog(adapter: McpAdapter): void {
       description:
         'Get the log entries of an environment. Each page has 100 entries. ' +
         'When `_has_more_results` is true, pass `_cursor` as `cursor` to get the next page. ' +
+        `Each entry has only ${LOG_ROW_FIELDS.join(', ')}. ` +
+        'Set `full: true` to also get cursor, host, container_id, context, infrastructure_tags and metadata. ' +
         FILTER_HELP +
         LOG_FACTS,
       inputSchema: {
@@ -198,9 +229,9 @@ export function registerLog(adapter: McpAdapter): void {
         cursor: input.cursor,
         order: input.order,
       });
-      const result = await response.raw.json();
+      const result = (await response.raw.json()) as LogQueryBody;
 
-      return Response.json(input.full ? result : lean(result, { itemsKey: 'data' }));
+      return Response.json(input.full ? result : { ...result, data: result.data.map(compactRow) });
     })
   );
 }
