@@ -40,6 +40,10 @@ const METHOD_ERRORS: Record<string, string> = {
 const FORBIDDEN_HEADERS = new Set([
   'host',
   'cookie',
+  // The tool sets these to bypass HTTP caches.
+  'cache-control',
+  'if-none-match',
+  'if-modified-since',
   'content-length',
   'x-http-method-override',
   'x-http-method',
@@ -100,7 +104,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * The `X-Blackfire-Query` header, as `Signature.String()` of the Blackfire CLI builds it: the
- * query string, the signature, each option, then the profile title.
+ * query string, the signature, each option, then the profile title as Blackfire metadata.
  */
 export function buildBlackfireQuery(signature: BlackfireSignature, title?: string): string {
   let query = `${signature.query_string}&signature=${signature.signature}`;
@@ -108,7 +112,8 @@ export function buildBlackfireQuery(signature: BlackfireSignature, title?: strin
     query += `&${key}=${key === 'timespan_threshold_ratio' ? Number(value).toFixed(2) : String(value)}`;
   }
   if (title) {
-    query += `&profile_title=${encodeURIComponent(title)}`;
+    // A raw title is read as JSON metadata when it parses as such, so always send the JSON form.
+    query += `&profile_title=${encodeURIComponent(JSON.stringify({ 'blackfire-metadata': { title } }))}`;
   }
   return query;
 }
@@ -279,12 +284,12 @@ async function requestSignature(credentials: Credentials): Promise<BlackfireSign
 
 /** Reads the response headers of the profiled request, and returns its HTTP status. */
 function profiledStatus(rawUrl: string, status: number, headers: IncomingHttpHeaders): number {
-  if (headers['x-blackfire-response'] !== undefined) {
-    return status;
-  }
   const error = headers['x-blackfire-error'];
   if (error !== undefined) {
     throw new Error(`Blackfire did not profile the request: ${error}`);
+  }
+  if (headers['x-blackfire-response'] !== undefined) {
+    return status;
   }
   if (status >= 300 && status < 400) {
     throw new Error(
@@ -469,8 +474,11 @@ async function createProfile(
   const headers: OutgoingHttpHeaders = {
     ...input.headers,
     'X-Blackfire-Query': buildBlackfireQuery(signature, input.title),
-    // Bypasses an HTTP cache, as `blackfire curl` does.
+    // Bypass HTTP caches, as the Blackfire CLI and browser extension do.
     Cookie: `__blackfire=NO_CACHE${randomInt(1, 2 ** 48 - 1)}`,
+    'Cache-Control': 'max-age=0',
+    'If-Modified-Since': '',
+    'If-None-Match': '',
   };
   let body: string | undefined;
   if (UNSAFE_METHODS.includes(method)) {
@@ -524,7 +532,7 @@ const commonShape = {
     .record(z.string(), z.string())
     .optional()
     .describe(
-      'Extra request headers. Host, Cookie, Content-Length, X-Blackfire-*, method overrides, and framing or hop-by-hop headers are refused.'
+      'Extra request headers. Host, Cookie, Content-Length, X-Blackfire-*, cache headers (Cache-Control, If-None-Match, If-Modified-Since), method overrides, and framing or hop-by-hop headers are refused.'
     ),
 };
 

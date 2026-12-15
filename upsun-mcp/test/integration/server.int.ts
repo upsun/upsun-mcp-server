@@ -101,7 +101,8 @@ it('create-blackfire-profile sends the signed query to the route and returns the
   expect(request?.method).toBe('GET');
   expect(request?.blackfireQuery).toBe(
     `${BLACKFIRE_SIGNATURE.query_string}&signature=${BLACKFIRE_SIGNATURE.signature}` +
-      '&aggreg_samples=1&timespan_threshold_ratio=0.10&profile_title=Integration%20test'
+      '&aggreg_samples=1&timespan_threshold_ratio=0.10&profile_title=' +
+      '%7B%22blackfire-metadata%22%3A%7B%22title%22%3A%22Integration%20test%22%7D%7D'
   );
   expect(text).not.toContain(SEED.blackfireServerToken);
 });

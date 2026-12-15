@@ -245,11 +245,20 @@ describe('Blackfire profile Command Module', () => {
   });
 
   describe('buildBlackfireQuery', () => {
-    it('adds the signature, the options with a 2-decimal ratio, and the encoded title', () => {
+    it('adds the signature, the options with a 2-decimal ratio, and the title as metadata', () => {
       expect(buildBlackfireQuery(signature, 'Home page & co')).toBe(
         `${signature.query_string}&signature=c2lnbmF0dXJl&aggreg_samples=1` +
-          '&timespan_threshold_ratio=0.10&profile_title=Home%20page%20%26%20co'
+          '&timespan_threshold_ratio=0.10&profile_title=' +
+          '%7B%22blackfire-metadata%22%3A%7B%22title%22%3A%22Home%20page%20%26%20co%22%7D%7D'
       );
+    });
+
+    // Blackfire reads a raw title that parses as metadata JSON as metadata, not as a title.
+    it('keeps a title that looks like metadata JSON a plain title', () => {
+      const title = '{"blackfire-metadata":{"key-page-id":"x"}}';
+      const query = buildBlackfireQuery({ ...signature, options: undefined }, title);
+      const sent = new URLSearchParams(query).get('profile_title');
+      expect(JSON.parse(sent!)).toEqual({ 'blackfire-metadata': { title } });
     });
 
     it('works without options nor title', () => {
@@ -285,6 +294,9 @@ describe('Blackfire profile Command Module', () => {
         buildBlackfireQuery(signature, 'Home page')
       );
       expect(request.headers.cookie).toMatch(/^__blackfire=NO_CACHE\d+$/);
+      expect(request.headers['cache-control']).toBe('max-age=0');
+      expect(request.headers['if-modified-since']).toBe('');
+      expect(request.headers['if-none-match']).toBe('');
       expect(request.headers['content-length']).toBeUndefined();
 
       // The Blackfire host is not in the real DNS either: the signature request is pinned too.
@@ -516,6 +528,9 @@ describe('Blackfire profile Command Module', () => {
     it.each([
       'Host',
       'cookie',
+      'Cache-Control',
+      'If-None-Match',
+      'if-modified-since',
       'Content-Length',
       'X-Blackfire-Query',
       'x-blackfire-anything',
@@ -752,6 +767,20 @@ describe('Blackfire profile Command Module', () => {
     it('X-Blackfire-Error', async () => {
       handler = (_req, res) => {
         res.writeHead(200, { 'X-Blackfire-Error': '101 Invalid signature' });
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow(
+        'Blackfire did not profile the request: 101 Invalid signature'
+      );
+    });
+
+    // The probe error wins over its response header, as in the Blackfire browser extension.
+    it('X-Blackfire-Error with X-Blackfire-Response', async () => {
+      handler = (_req, res) => {
+        res.writeHead(200, {
+          'X-Blackfire-Error': '101 Invalid signature',
+          'X-Blackfire-Response': 'continue=false',
+        });
         res.end();
       };
       await expect(safe()).rejects.toThrow(
