@@ -138,16 +138,17 @@ describe('Log Command Module', () => {
           'At most 45 values in a filter list: the API ignores the others with no error'
         );
       });
-
-      it('says that no log_kinds returns all kinds and names each kind', () => {
-        const description = toolConfigs[tool].inputSchema.log_kinds.description;
-        expect(description).toContain('When not set, the API returns all log kinds');
-        for (const kind of ['access', 'application', 'cron', 'deployment', 'platform']) {
-          expect(description).toContain(`"${kind}"`);
-        }
-      });
     }
   );
+
+  // Both tools share one log_kinds schema, so one check covers them.
+  it('says that no log_kinds returns all kinds and names each kind', () => {
+    const description = toolConfigs['query-environment-log'].inputSchema.log_kinds.description;
+    expect(description).toContain('When not set, the API returns all log kinds');
+    for (const kind of ['access', 'application', 'cron', 'deployment', 'platform']) {
+      expect(description).toContain(`"${kind}"`);
+    }
+  });
 
   it('tells the agent to take totals from the overview filters, not from the time series', () => {
     expect(toolConfigs['get-environment-log-overview'].description).toContain(
