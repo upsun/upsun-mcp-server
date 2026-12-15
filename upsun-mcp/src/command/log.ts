@@ -24,6 +24,17 @@ const log = createLogger('MCP:Tool:log-commands');
 const FILTER_HELP =
   'Each list filter needs its `<name>_mode`: "1" includes only the listed values, "-1" excludes them.';
 
+const LOG_FACTS =
+  ' An app crash or stack trace often has severity INFO, one line per row:' +
+  ' do not filter on ERROR alone to find crashes.' +
+  ' At most 45 days between `from` and `to`.' +
+  ' At most 45 values in a filter list: the API ignores the others with no error.';
+
+// Remove when OBS-2737 ships.
+const TIME_SERIES_GAP =
+  ' The `filters` counts are exact. The time series can miss rows on a window of 14 days' +
+  ' or more: use the `filters` counts for totals.';
+
 function filterMode(name: string): z.ZodOptional<z.ZodEnum<typeof LogsQuerySeveritiesModeEnum>> {
   return z
     .enum(LogsQuerySeveritiesModeEnum)
@@ -62,7 +73,12 @@ const logFilterShape = {
     .array(z.enum(LogsQueryLogKindsEnum))
     .min(1)
     .optional()
-    .describe('Log kinds. When not set, the API returns only "application" logs.'),
+    .describe(
+      'Log kinds. When not set, the API returns all log kinds: ' +
+        '"access" (the router and web server requests), "application" (what the app writes), ' +
+        '"cron", "deployment" (build and deploy), "platform" (the container and system ' +
+        'services, for example restarts and out-of-memory kills).'
+    ),
   log_kinds_mode: filterMode('log kinds'),
   full: Schema.full(),
 };
@@ -133,7 +149,9 @@ export function registerLog(adapter: McpAdapter): void {
       annotations: { readOnlyHint: true },
       description:
         'Get the log severity counts per time slot of an environment, and the values that each filter accepts. ' +
-        FILTER_HELP,
+        FILTER_HELP +
+        LOG_FACTS +
+        TIME_SERIES_GAP,
       inputSchema: logFilterShape,
     },
     ToolWrapper.trace('get-environment-log-overview', async input => {
@@ -157,7 +175,8 @@ export function registerLog(adapter: McpAdapter): void {
       description:
         'Get the log entries of an environment. Each page has 100 entries. ' +
         'When `_has_more_results` is true, pass `_cursor` as `cursor` to get the next page. ' +
-        FILTER_HELP,
+        FILTER_HELP +
+        LOG_FACTS,
       inputSchema: {
         ...logFilterShape,
         cursor: z
