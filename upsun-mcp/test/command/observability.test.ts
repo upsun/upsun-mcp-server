@@ -124,6 +124,14 @@ describe('Observability Command Module', () => {
   });
 
   describe('get-environment-http-breakdown', () => {
+    it('is the reference for web traffic and names the worker case', () => {
+      expect(tools.configs['get-environment-http-breakdown'].description).toContain(
+        'grouped by URL, IP or user agent. The router records this traffic for every app, ' +
+          'whatever its language: use it as the reference for web traffic. A worker serves no ' +
+          'HTTP request, so it has no traffic here.'
+      );
+    });
+
     it.each([
       ['urls', 'urls'],
       ['ips', 'ips'],
@@ -206,6 +214,20 @@ describe('Observability Command Module', () => {
         schemaAccepts('get-environment-resources', { ...range, view: 'summary', aggs: ['avg'] })
       ).toBe(true);
     });
+  });
+
+  it.each([
+    ['get-environment-server-metrics', '("caches"). '],
+    ['get-environment-transactions', 'get-environment-profile-recommendations. '],
+  ])('%s says what empty Blackfire data means', (tool, before) => {
+    expect(tools.configs[tool].description).toContain(
+      before +
+        'Blackfire monitoring covers PHP and Python apps. It is on by default in production; ' +
+        'for other environments, the organization turns it on at ' +
+        'https://blackfire.io/my/organizations (Organization Monitoring Usage). No data while ' +
+        'get-environment-http-breakdown shows traffic means monitoring is off or misconfigured: ' +
+        'check that page, then contact https://support.blackfire.upsun.com/hc/en-us.'
+    );
   });
 
   describe('get-environment-server-metrics', () => {

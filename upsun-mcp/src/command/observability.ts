@@ -117,6 +117,13 @@ export function leanTransactions(result: unknown): unknown {
   return out;
 }
 
+const BLACKFIRE_EMPTY_HELP =
+  'Blackfire monitoring covers PHP and Python apps. ' +
+  'It is on by default in production; for other environments, the organization turns it on ' +
+  'at https://blackfire.io/my/organizations (Organization Monitoring Usage). ' +
+  'No data while get-environment-http-breakdown shows traffic means monitoring is off or ' +
+  'misconfigured: check that page, then contact https://support.blackfire.upsun.com/hc/en-us.';
+
 const serverFilters = {
   grain: z.number().int().optional().describe('Width of a time slot, in seconds.'),
   contexts: enumList(BlackfireServerGlobalContextsEnum, 'Contexts: "web" or "cli".'),
@@ -324,7 +331,10 @@ export function registerObservability(adapter: McpAdapter): void {
     {
       annotations: { readOnlyHint: true },
       description:
-        'Get the HTTP traffic of an environment over time, grouped by URL, IP or user agent.',
+        'Get the HTTP traffic of an environment over time, grouped by URL, IP or user agent. ' +
+        'The router records this traffic for every app, whatever its language: ' +
+        'use it as the reference for web traffic. ' +
+        'A worker serves no HTTP request, so it has no traffic here.',
       inputSchema: httpBreakdownSchema,
     },
     ToolWrapper.trace('get-environment-http-breakdown', async input => {
@@ -382,7 +392,8 @@ export function registerObservability(adapter: McpAdapter): void {
       annotations: { readOnlyHint: true },
       description:
         'Get the Blackfire server metrics of an environment: wall time, memory, load and ' +
-        'requests per minute over time ("global"), or the PHP caches ("caches").',
+        'requests per minute over time ("global"), or the PHP caches ("caches"). ' +
+        BLACKFIRE_EMPTY_HELP,
       inputSchema: serverMetricsSchema,
     },
     ToolWrapper.trace('get-environment-server-metrics', async input => {
@@ -413,7 +424,8 @@ export function registerObservability(adapter: McpAdapter): void {
       description:
         'Get the Blackfire transactions of an environment with their cost. Pass a `transaction` ' +
         'value to get-environment-top-spans, list-environment-profiles or ' +
-        'get-environment-profile-recommendations.',
+        'get-environment-profile-recommendations. ' +
+        BLACKFIRE_EMPTY_HELP,
       inputSchema: transactionsSchema,
     },
     ToolWrapper.trace('get-environment-transactions', async input => {
