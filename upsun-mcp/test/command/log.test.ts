@@ -312,6 +312,11 @@ describe('Log Command Module', () => {
       expect(requestedUrl().searchParams.get('to')).toBe('1797413223');
     });
 
+    // RFC 3339 allows a lowercase "t" and "z".
+    it('takes a date-time with a lowercase t and z', () => {
+      expect(schema().parse({ ...args, from: '2026-12-15t09:27:03z' }).from).toBe(1797326823);
+    });
+
     // The API takes whole seconds.
     it('rounds a date-time with fractional seconds down to the whole second', () => {
       expect(schema().parse({ ...args, from: '2026-12-15T09:27:03.999Z' }).from).toBe(1797326823);
