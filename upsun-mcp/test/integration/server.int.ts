@@ -6,9 +6,13 @@ import { BLACKFIRE_TRANSACTION, CONPROF_APP, PROFILE_UUID } from './helpers/obse
 const h = useHarness();
 
 const env = { project_id: SEED.projectId, environment_name: SEED.environmentName };
-const range = { ...env, from: 1_793_000_000, to: 1_793_003_600 };
+const range = { ...env, from: '2026-10-26T07:33:20Z', to: '2026-10-26T09:33:20+01:00' };
+// The Unix seconds of range.from and range.to, which the API gets.
+const rangeQuery = { from: '1793000000', to: '1793003600' };
 const conprof = { ...env, app: CONPROF_APP, profile_type: 'cpu' };
 const json = (text: string): unknown => JSON.parse(text);
+const lastQuery = (): Record<string, string> =>
+  Object.fromEntries(new URLSearchParams(h.api.requests.at(-1)?.query));
 
 function postInitialize(authorization?: string): Promise<globalThis.Response> {
   return fetch(h.server.mcpUrl, {
@@ -192,10 +196,12 @@ const CASES: ToolCase[] = [
   {
     tool: 'get-environment-transactions',
     args: range,
-    check: text =>
+    check: text => {
       expect(json(text)).toEqual({
         transactions: { data: [{ transaction: BLACKFIRE_TRANSACTION, impact: 0.42 }] },
-      }),
+      });
+      expect(lastQuery()).toMatchObject(rangeQuery);
+    },
   },
   { tool: 'get-environment-top-spans', args: { ...range, transaction: BLACKFIRE_TRANSACTION } },
   {
@@ -217,6 +223,12 @@ const CASES: ToolCase[] = [
     tool: 'list-continuous-profiling-apps',
     args: env,
     check: text => expect(Object.keys((json(text) as any).applications)).toEqual([CONPROF_APP]),
+  },
+  {
+    name: 'list-continuous-profiling-apps with a time range',
+    tool: 'list-continuous-profiling-apps',
+    args: range,
+    check: () => expect(lastQuery()).toMatchObject(rangeQuery),
   },
   { tool: 'get-continuous-profiling-filters', args: conprof },
   { tool: 'get-continuous-profiling-timeline', args: conprof },

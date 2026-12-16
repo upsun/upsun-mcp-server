@@ -204,6 +204,31 @@ describe('Continuous Profiling Command Module', () => {
     expect(result).toEqual(body);
   });
 
+  it('list-continuous-profiling-apps sends from and to as the Unix seconds of the date-times', async () => {
+    tools.respondWith({ applications: {} });
+    const input = tools.configs['list-continuous-profiling-apps'].inputSchema.parse({
+      ...env,
+      from: '2026-12-15T10:27:03+01:00',
+      to: '2026-12-16T09:27:03Z',
+    });
+
+    await tools.callbacks['list-continuous-profiling-apps'](input);
+
+    const url = tools.requestedUrl();
+    expect(url.searchParams.get('from')).toBe('1797326823');
+    expect(url.searchParams.get('to')).toBe('1797413223');
+  });
+
+  it('list-continuous-profiling-apps refuses a Unix timestamp as from, with an issue on from', () => {
+    const result = tools.configs['list-continuous-profiling-apps'].inputSchema.safeParse({
+      ...env,
+      from: 1797326823,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error.issues.map((issue: { path: unknown[] }) => issue.path)).toEqual([['from']]);
+  });
+
   it.each([
     ['get-continuous-profiling-filters', '/filter'],
     ['get-continuous-profiling-timeline', ''],
@@ -246,8 +271,8 @@ describe('Continuous Profiling Command Module', () => {
       const input = tools.configs['get-continuous-profiling-merge'].inputSchema.parse({
         ...appArgs,
         profile_type: 'alloc_space',
-        from: 1700000000,
-        to: 1700003600,
+        from: '2023-11-14T22:13:20Z',
+        to: '2023-11-14T23:13:20+00:00',
         runtime_version: ['8.4'],
         runtime_version_mode: '-1',
       });

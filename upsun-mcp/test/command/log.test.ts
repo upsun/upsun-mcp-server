@@ -233,7 +233,12 @@ describe('Log Command Module', () => {
     // The SDK sends an empty list as `name[]=`, a filter on the empty string.
     it('rejects an empty filter list in the input schema', () => {
       const schema = z.object(toolConfigs['get-environment-log-overview'].inputSchema);
-      const base = { project_id: 'abcdefghijklm', environment_name: 'main', from: 1, to: 2 };
+      const base = {
+        project_id: 'abcdefghijklm',
+        environment_name: 'main',
+        from: '2026-12-15T09:27:03Z',
+        to: '2026-12-16T09:27:03Z',
+      };
 
       expect(schema.safeParse({ ...base, services: [], services_mode: '1' }).success).toBe(false);
       expect(schema.safeParse({ ...base, severities: [], severities_mode: '1' }).success).toBe(
@@ -274,6 +279,55 @@ describe('Log Command Module', () => {
       });
 
       expect(parsedText(result)).toEqual(overviewBody);
+    });
+  });
+
+  describe('time range', () => {
+    const schema = (): z.ZodObject<z.ZodRawShape> =>
+      z.object(toolConfigs['query-environment-log'].inputSchema);
+    const args = {
+      project_id: 'abcdefghijklm',
+      environment_name: 'main',
+      from: '2026-12-15T09:27:03Z',
+      to: '2026-12-16T09:27:03Z',
+    };
+
+    it('sends from and to as the Unix seconds of the RFC 3339 date-times', async () => {
+      respondWith(200, { data: [] });
+
+      await toolCallbacks['query-environment-log'](schema().parse(args));
+
+      const url = requestedUrl();
+      expect(url.searchParams.get('from')).toBe('1797326823');
+      expect(url.searchParams.get('to')).toBe('1797413223');
+    });
+
+    it('sends the same Unix seconds for a date-time with an offset other than Z', async () => {
+      respondWith(200, { data: [] });
+
+      await toolCallbacks['query-environment-log'](
+        schema().parse({ ...args, to: '2026-12-16T04:27:03-05:00' })
+      );
+
+      expect(requestedUrl().searchParams.get('to')).toBe('1797413223');
+    });
+
+    // The API takes whole seconds.
+    it('rounds a date-time with fractional seconds down to the whole second', () => {
+      expect(schema().parse({ ...args, from: '2026-12-15T09:27:03.999Z' }).from).toBe(1797326823);
+    });
+
+    it('refuses a Unix timestamp as to, with an issue on to that gives the expected format', () => {
+      const result = schema().safeParse({ ...args, to: 1797413223 });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues).toEqual([
+        expect.objectContaining({
+          path: ['to'],
+          message:
+            'Expected an RFC 3339 date-time with an offset, for example 2026-12-15T09:27:03Z.',
+        }),
+      ]);
     });
   });
 

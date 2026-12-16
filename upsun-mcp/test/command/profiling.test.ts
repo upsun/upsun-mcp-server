@@ -186,6 +186,30 @@ describe('Profiling Command Module', () => {
         { title: 'Enable OPcache', profile_uuid: PROFILE_UUID },
       ]);
     });
+
+    it('sends from and to as the Unix seconds of the RFC 3339 date-times', async () => {
+      tools.respondWith(recommendationsBody);
+      const input = tools.configs['get-environment-profile-recommendations'].inputSchema.parse({
+        ...env,
+        from: '2026-12-15T09:27:03Z',
+        to: '2026-12-16T14:57:03+05:30',
+      });
+
+      await tools.callbacks['get-environment-profile-recommendations'](input);
+
+      const url = tools.requestedUrl();
+      expect(url.searchParams.get('from')).toBe('1797326823');
+      expect(url.searchParams.get('to')).toBe('1797413223');
+    });
+
+    it('refuses a date-time without an offset as to, with an issue on to', () => {
+      const result = tools.configs['get-environment-profile-recommendations'].inputSchema.safeParse(
+        { ...env, to: '2026-12-16T09:27:03' }
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error.issues.map((issue: { path: unknown[] }) => issue.path)).toEqual([['to']]);
+    });
   });
 
   describe('get-environment-profile', () => {
