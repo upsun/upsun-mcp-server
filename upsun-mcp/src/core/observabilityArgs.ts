@@ -8,20 +8,21 @@ type EnumLike = Readonly<Record<string, string | number>>;
 
 const DATE_TIME_ERROR =
   'Expected an RFC 3339 date-time with an offset, for example 2026-12-15T09:27:03Z.';
+const isoDateTime = z.iso.datetime({ offset: true });
 
 /** An RFC 3339 date-time with an offset, converted to the Unix seconds that the API takes. */
 export function dateTime(
   description: string
 ): z.ZodPipe<z.ZodString, z.ZodTransform<number, string>> {
-  return (
-    z
-      .string({ error: DATE_TIME_ERROR })
-      // RFC 3339 allows a lowercase "t" and "z"; the zod check takes only uppercase.
-      .overwrite(value => value.toUpperCase())
-      .check(z.iso.datetime({ offset: true, error: DATE_TIME_ERROR }))
-      .transform(value => Math.floor(Date.parse(value) / 1000))
-      .describe(description)
-  );
+  // RFC 3339 allows a lowercase "t" and "z", but the zod check and its published pattern take only
+  // uppercase: check an uppercase copy, and publish only the JSON Schema "date-time" format.
+  return z
+    .string({ error: DATE_TIME_ERROR })
+    .overwrite(value => value.toUpperCase())
+    .refine(value => isoDateTime.safeParse(value).success, { error: DATE_TIME_ERROR })
+    .meta({ format: 'date-time' })
+    .transform(value => Math.floor(Date.parse(value) / 1000))
+    .describe(description);
 }
 
 /** Time range that the SDK method requires. */

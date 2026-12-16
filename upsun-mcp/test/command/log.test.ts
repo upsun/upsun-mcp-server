@@ -317,6 +317,19 @@ describe('Log Command Module', () => {
       expect(schema().parse({ ...args, from: '2026-12-15t09:27:03z' }).from).toBe(1797326823);
     });
 
+    // A client that checks the arguments against the published schema must not refuse a lowercase value.
+    it('publishes from and to as date-time strings with no uppercase-only pattern', () => {
+      const published = z.toJSONSchema(schema(), { io: 'input' }).properties ?? {};
+
+      for (const name of ['from', 'to']) {
+        expect(published[name]).toEqual({
+          type: 'string',
+          format: 'date-time',
+          description: expect.stringContaining('RFC 3339 date-time'),
+        });
+      }
+    });
+
     // The API takes whole seconds.
     it('rounds a date-time with fractional seconds down to the whole second', () => {
       expect(schema().parse({ ...args, from: '2026-12-15T09:27:03.999Z' }).from).toBe(1797326823);
