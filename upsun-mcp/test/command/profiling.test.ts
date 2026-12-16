@@ -1,4 +1,5 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
+import { z } from 'zod';
 import { registerProfiling } from '../../src/command/profiling';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 import { parsedText, registerTools, ToolRegistry } from '../helpers/tool-registry.js';
@@ -148,11 +149,55 @@ describe('Profiling Command Module', () => {
       });
     });
 
-    it('refuses a date that is not an ISO 8601 date-time', () => {
-      const schema = tools.configs['list-environment-profiles'].inputSchema;
+    it.each([
+      ['a date without a time', '2026-12-01'],
+      ['a date-time without an offset', '2026-12-01T00:00:00'],
+      ['a Unix timestamp', 1795996800],
+    ])(
+      'refuses %s as start_date, with an issue on start_date that gives the format',
+      (_, start_date) => {
+        const result = tools.configs['list-environment-profiles'].inputSchema.safeParse({
+          ...env,
+          start_date,
+        });
 
-      expect(schema.safeParse({ ...env, start_date: '2026-12-01' }).success).toBe(false);
-      expect(schema.safeParse({ ...env, start_date: '2026-12-01T00:00:00Z' }).success).toBe(true);
+        expect(result.success).toBe(false);
+        expect(result.error.issues).toEqual([
+          expect.objectContaining({
+            path: ['start_date'],
+            message:
+              'Expected an RFC 3339 date-time with an offset, for example 2026-12-15T09:27:03Z.',
+          }),
+        ]);
+      }
+    );
+
+    // A client that checks the arguments against the published schema must not refuse a lowercase value.
+    it('publishes start_date and end_date as date-time strings with no uppercase-only pattern', () => {
+      const published =
+        z.toJSONSchema(tools.configs['list-environment-profiles'].inputSchema, { io: 'input' })
+          .properties ?? {};
+
+      for (const name of ['start_date', 'end_date']) {
+        expect(published[name]).toEqual({
+          type: 'string',
+          format: 'date-time',
+          description: expect.stringContaining('RFC 3339 date-time'),
+        });
+      }
+    });
+
+    // RFC 3339 allows a lowercase "t" and "z".
+    it('sends a date-time with a lowercase t and z as the same instant', async () => {
+      tools.respondWith(profilesBody);
+      const input = tools.configs['list-environment-profiles'].inputSchema.parse({
+        ...env,
+        end_date: '2026-12-02t12:30:00z',
+      });
+
+      await tools.callbacks['list-environment-profiles'](input);
+
+      expect(tools.requestedUrl().searchParams.get('end_date')).toBe('2026-12-02T12:30:00.000Z');
     });
 
     it('accepts a date-time with a UTC offset and sends it in UTC', async () => {
