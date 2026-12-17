@@ -151,9 +151,24 @@ function effectivePort(url: URL): string {
   return url.port || (url.protocol === 'https:' ? '443' : '80');
 }
 
+/** A wildcard route `*.example.com` matches one label in place of the `*`, as a TLS wildcard does. */
+function routeHostMatches(routeHost: string, host: string): boolean {
+  if (!routeHost.startsWith('*.')) {
+    return routeHost === host;
+  }
+  const suffix = routeHost.slice(1);
+  const label = host.slice(0, -suffix.length);
+  return host.endsWith(suffix) && label.length > 0 && !label.includes('.');
+}
+
 /** Checks the scheme and the route of the URL. */
 async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL> {
-  const url = new URL(input.url);
+  let url: URL;
+  try {
+    url = new URL(input.url);
+  } catch {
+    throw new Error(`The url ${input.url} is not a valid absolute URL.`);
+  }
   if (!allowedScheme(url)) {
     throw new Error('The url must use https.');
   }
@@ -163,7 +178,7 @@ async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL
   const isRoute = Object.keys(routes ?? {}).some(key => {
     try {
       const route = new URL(key);
-      return route.hostname.toLowerCase() === host && effectivePort(route) === port;
+      return routeHostMatches(route.hostname.toLowerCase(), host) && effectivePort(route) === port;
     } catch {
       return false;
     }
@@ -224,7 +239,7 @@ async function readCredentials(
  * The signature endpoint of the Blackfire base URL. A project admin sets the base URL, so it gets
  * the checks of the profiled URL: https, and no private address.
  */
-async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: LookupAddress }> {
+async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: LookupAddress[] }> {
   let url: URL;
   try {
     url = new URL(
@@ -317,7 +332,7 @@ interface PinnedResponse {
 function sendPinned(
   label: string,
   url: URL,
-  target: { address: string; family: number },
+  target: LookupAddress[],
   method: string,
   headers: OutgoingHttpHeaders,
   body?: string,
@@ -343,7 +358,7 @@ function sendPinned(
         headers,
         // The TLS server name stays the URL host; an IP address takes no server name.
         ...(secure && !isIP(hostname) ? { servername: hostname } : {}),
-        lookup: pinnedLookup(target.address, target.family),
+        lookup: pinnedLookup(target),
         // No pooled socket: each request connects to the checked address.
         agent: false,
       },

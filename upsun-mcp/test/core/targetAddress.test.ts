@@ -86,15 +86,15 @@ describe('resolveTarget', () => {
     return lookup;
   };
 
-  it('returns the first address when all are public', async () => {
+  it('returns every address when all are public', async () => {
     const lookup = stub([
-      { address: '203.0.113.10', family: 4 },
       { address: '2001:db8::1', family: 6 },
+      { address: '203.0.113.10', family: 4 },
     ]);
-    await expect(resolveTarget('www.example.com')).resolves.toEqual({
-      address: '203.0.113.10',
-      family: 4,
-    });
+    await expect(resolveTarget('www.example.com')).resolves.toEqual([
+      { address: '2001:db8::1', family: 6 },
+      { address: '203.0.113.10', family: 4 },
+    ]);
     expect(lookup).toHaveBeenCalledWith('www.example.com');
   });
 
@@ -110,10 +110,9 @@ describe('resolveTarget', () => {
 
   it('accepts a private address when allowPrivate is true', async () => {
     stub([{ address: '127.0.0.1', family: 4 }]);
-    await expect(resolveTarget('localhost', true)).resolves.toEqual({
-      address: '127.0.0.1',
-      family: 4,
-    });
+    await expect(resolveTarget('localhost', true)).resolves.toEqual([
+      { address: '127.0.0.1', family: 4 },
+    ]);
   });
 
   it('strips the brackets of an IPv6 host', async () => {
@@ -128,23 +127,27 @@ describe('resolveTarget', () => {
   });
 
   it('resolves an IP literal with the real lookup', async () => {
-    await expect(resolveTarget('127.0.0.1', true)).resolves.toEqual({
-      address: '127.0.0.1',
-      family: 4,
-    });
+    await expect(resolveTarget('127.0.0.1', true)).resolves.toEqual([
+      { address: '127.0.0.1', family: 4 },
+    ]);
   });
 });
 
 describe('pinnedLookup', () => {
-  it('returns a list when called with all: true', () => {
+  const checked: LookupAddress[] = [
+    { address: '2001:db8::1', family: 6 },
+    { address: '203.0.113.10', family: 4 },
+  ];
+
+  it('returns every checked address when called with all: true', () => {
     const callback = jest.fn();
-    pinnedLookup('203.0.113.10', 4)('other.example.com', { all: true }, callback);
-    expect(callback).toHaveBeenCalledWith(null, [{ address: '203.0.113.10', family: 4 }]);
+    pinnedLookup(checked)('other.example.com', { all: true }, callback);
+    expect(callback).toHaveBeenCalledWith(null, checked);
   });
 
-  it('returns one address when called without all', () => {
+  it('returns the first checked address when called without all', () => {
     const callback = jest.fn();
-    pinnedLookup('2001:db8::1', 6)('other.example.com', {}, callback);
+    pinnedLookup(checked)('other.example.com', {}, callback);
     expect(callback).toHaveBeenCalledWith(null, '2001:db8::1', 6);
   });
 });

@@ -269,6 +269,22 @@ describe('Blackfire profile Command Module', () => {
   });
 
   describe('success', () => {
+    it('profiles a host that a wildcard route serves', async () => {
+      routes = { [`http://*.example.test:${port}/`]: { type: 'upstream' } };
+      expect(parsedText(await safe())).toMatchObject({ status: 'finished' });
+      expect(targetRequests).toHaveLength(1);
+    });
+
+    // Without Node's fallback to the other family, a first IPv6 answer that cannot connect fails.
+    it('falls back to the next checked address when the first one refuses the connection', async () => {
+      targetDeps.lookup = jest.fn(async () => [
+        { address: '::1', family: 6 },
+        { address: '127.0.0.1', family: 4 },
+      ]);
+      expect(parsedText(await safe())).toMatchObject({ status: 'finished' });
+      expect(targetRequests).toHaveLength(1);
+    });
+
     it('profiles a GET request on the checked address and returns the finished profile', async () => {
       const result = parsedText(await safe({ title: 'Home page' }));
 
@@ -578,6 +594,23 @@ describe('Blackfire profile Command Module', () => {
     it('refuses a host that is not a route', async () => {
       await expect(safe({ url: `http://other.example.test:${port}/` })).rejects.toThrow(
         `other.example.test:${port} is not a route of environment main. Call list-route to get the routes.`
+      );
+    });
+
+    it('refuses a malformed url with a clear message', async () => {
+      await expect(safe({ url: 'not a url' })).rejects.toThrow(
+        'The url not a url is not a valid absolute URL.'
+      );
+    });
+
+    // A wildcard stands for exactly one label, as in a TLS wildcard certificate.
+    it.each([
+      ['two labels under the wildcard', 'a.b.example.test'],
+      ['the bare domain of the wildcard', 'example.test'],
+    ])('refuses %s', async (_, host) => {
+      routes = { [`http://*.example.test:${port}/`]: { type: 'upstream' } };
+      await expect(safe({ url: `http://${host}:${port}/` })).rejects.toThrow(
+        `${host}:${port} is not a route of environment main.`
       );
     });
 

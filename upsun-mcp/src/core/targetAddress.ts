@@ -101,12 +101,13 @@ export const targetDeps = {
 };
 
 /**
- * Resolves a host to all its addresses and returns the first one. Unless `allowPrivate` is true,
- * throws if any address is refused: a host with one public and one private address is refused.
+ * Resolves a host to all its addresses and returns them all, so that Node can fall back from one
+ * address family to the other. Unless `allowPrivate` is true, throws if any address is refused:
+ * a host with one public and one private address is refused.
  *
  * @param host - A host name or an IP address; an IPv6 address may be in brackets, as in a URL
  */
-export async function resolveTarget(host: string, allowPrivate = false): Promise<LookupAddress> {
+export async function resolveTarget(host: string, allowPrivate = false): Promise<LookupAddress[]> {
   const bare = host.replace(/^\[(.*)\]$/, '$1');
   const addresses = await targetDeps.lookup(bare);
   if (addresses.length === 0) {
@@ -115,19 +116,20 @@ export async function resolveTarget(host: string, allowPrivate = false): Promise
   if (!allowPrivate && addresses.some(({ address }) => isRefusedAddress(address))) {
     throw new Error(`${host} resolves to a private address. Only public routes can be profiled.`);
   }
-  return addresses[0];
+  return addresses;
 }
 
 /**
- * The `lookup` option of `http.request`/`https.request` that always returns one address. Node
- * calls it with `{ all: true }` when `autoSelectFamily` is on (the default), else without.
+ * The `lookup` option of `http.request`/`https.request` that returns only the checked addresses.
+ * Node calls it with `{ all: true }` when `autoSelectFamily` is on (the default), else without:
+ * then only the first address is used.
  */
-export function pinnedLookup(address: string, family: number): LookupFunction {
+export function pinnedLookup(addresses: LookupAddress[]): LookupFunction {
   return ((_hostname, options, callback) => {
     if (options?.all) {
-      callback(null, [{ address, family }]);
+      callback(null, addresses);
     } else {
-      callback(null, address, family);
+      callback(null, addresses[0].address, addresses[0].family);
     }
   }) as LookupFunction;
 }
