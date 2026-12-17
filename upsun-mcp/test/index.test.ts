@@ -1,6 +1,6 @@
 import { jest, describe, beforeEach, afterEach, it, expect } from '@jest/globals';
-import { GatewayServer } from '../src/core/gateway';
-import { UpsunMcpServer } from '../src/mcpUpsun';
+import { GatewayServer } from '../src/core/gateway.js';
+import { UpsunMcpServer } from '../src/mcpUpsun.js';
 import dotenv from 'dotenv';
 
 describe('index.ts functionality', () => {

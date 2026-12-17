@@ -1,5 +1,5 @@
 import { jest, describe, beforeEach, afterEach, it, expect } from '@jest/globals';
-import { createShutdownHandler } from '../../src/core/shutdown';
+import { createShutdownHandler } from '../../src/core/shutdown.js';
 
 describe('createShutdownHandler', () => {
   let exitSpy: jest.SpiedFunction<typeof process.exit>;

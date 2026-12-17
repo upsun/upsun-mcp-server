@@ -1,5 +1,5 @@
 import { useHarness } from './helpers/harness.js';
-import { McpSession } from './helpers/mcp.js';
+import { McpSession } from '../shared/mcp.js';
 import { SEED, type ApiRequest } from './helpers/mockApi.js';
 
 const h = useHarness({ 'enable-write': 'true' });

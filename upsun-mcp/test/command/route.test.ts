@@ -1,6 +1,6 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerRoute } from '../../src/command/route';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerRoute } from '../../src/command/route.js';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 

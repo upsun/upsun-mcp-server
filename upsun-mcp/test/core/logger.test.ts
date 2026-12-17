@@ -1,4 +1,4 @@
-import { logger, createLogger, LogLevel, toPinoLevel } from '../../src/core/logger';
+import { logger, createLogger, LogLevel, toPinoLevel } from '../../src/core/logger.js';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 

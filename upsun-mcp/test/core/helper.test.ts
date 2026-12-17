@@ -8,10 +8,10 @@ import {
   SENSITIVE_PARAM_KEYWORDS,
   forwardUpstream401,
   toSdkPagination,
-} from '../../src/core/helper';
+} from '../../src/core/helper.js';
 import { z } from 'zod';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
-import { requestContext } from '../../src/core/requestContext';
+import { requestContext } from '../../src/core/requestContext.js';
 
 describe('Helper Module', () => {
   describe('isSensitiveParam function', () => {
@@ -587,7 +587,7 @@ describe('Helper Module', () => {
         const result = await handler({ delay: 10 });
 
         expect(result).toBeDefined();
-        expect(result.content[0].text).toBe('completed');
+        expect(result.content[0]).toMatchObject({ type: 'text', text: 'completed' });
       });
 
       it('should propagate errors from handler', async () => {
@@ -606,8 +606,11 @@ describe('Helper Module', () => {
         const testData = { key: 'value', number: 42 };
         const result = await handler({ data: testData });
 
-        expect(result.content[0].text).toContain('key');
-        expect(result.content[0].text).toContain('value');
+        expect(result.content[0]).toMatchObject({
+          type: 'text',
+          text: expect.stringContaining('"key"'),
+        });
+        expect(result.content[0]).toMatchObject({ text: expect.stringContaining('"value"') });
       });
 
       it('should work with Response.text', async () => {
@@ -617,7 +620,7 @@ describe('Helper Module', () => {
 
         const result = await handler({ message: 'Hello, World!' });
 
-        expect(result.content[0].text).toBe('Hello, World!');
+        expect(result.content[0]).toMatchObject({ type: 'text', text: 'Hello, World!' });
       });
     });
 
@@ -648,7 +651,7 @@ describe('Helper Module', () => {
         const result = await handler({ value: 42 });
 
         expect(result).toBeDefined();
-        expect(result.content[0].text).toBe('42');
+        expect(result.content[0]).toMatchObject({ type: 'text', text: '42' });
       });
 
       it('should handle errors in handler', async () => {

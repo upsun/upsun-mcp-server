@@ -2,14 +2,14 @@ import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { Configuration, ResponseError, UpsunClient } from 'upsun-sdk-node';
-import { McpAdapter } from '../../src/core/adapter';
+import { McpAdapter } from '../../src/core/adapter.js';
 import {
   ACTIVITY_LOG_HEADERS_TIMEOUT_MS,
   ACTIVITY_LOG_INCOMPLETE_NOTE,
   ACTIVITY_LOG_TIMEOUT_MS,
   readActivityLog,
   registerActivity,
-} from '../../src/command/activity';
+} from '../../src/command/activity.js';
 import { z } from 'zod';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
@@ -710,7 +710,13 @@ describe('Activity Command Module', () => {
 
     // The UpsunClient auth middleware makes the SDK return a clone that shares the connection.
     it('should close the connection with the UpsunClient configuration', async () => {
-      const client = new UpsunClient({ base_url: basePath, auth_url: basePath, clientId: 'test' });
+      const client = new UpsunClient({
+        base_url: basePath,
+        auth_url: basePath,
+        token_endpoint: 'oauth2/token',
+        refresh_endpoint: 'oauth2/token',
+        clientId: 'test',
+      });
       client.setBearerToken('test-token');
 
       await expectReleasedAfterMalformedRecord(client.apiConfig);

@@ -1,4 +1,4 @@
-import { McpSession } from './mcp.js';
+import { McpSession } from '../../shared/mcp.js';
 import { MockApi } from './mockApi.js';
 import { ServerProcess } from './server.js';
 

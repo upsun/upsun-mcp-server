@@ -1,7 +1,9 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerDomain } from '../../src/command/domain';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerDomain } from '../../src/command/domain.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
+
+type AsyncMock = jest.Mock<(...args: unknown[]) => Promise<unknown>>;
 
 // Mock the logger module
 const mockLogger = {
@@ -59,18 +61,17 @@ describe('Domain Command Module', () => {
         toolCallbacks[name] = callback;
         return mockAdapter.server;
       });
-    // Setup default mock responses (cast to jest.Mock<any> to avoid TS 'never' error)
-    (mockAdapter.client.domains.add as jest.Mock<any>).mockResolvedValue('domain-added');
-    (mockAdapter.client.domains.delete as jest.Mock<any>).mockResolvedValue('domain-deleted');
-    (mockAdapter.client.domains.get as jest.Mock<any>).mockResolvedValue({
+    (mockAdapter.client.domains.add as AsyncMock).mockResolvedValue('domain-added');
+    (mockAdapter.client.domains.delete as AsyncMock).mockResolvedValue('domain-deleted');
+    (mockAdapter.client.domains.get as AsyncMock).mockResolvedValue({
       domain: 'example.com',
       status: 'active',
     });
-    (mockAdapter.client.domains.list as jest.Mock<any>).mockResolvedValue([
+    (mockAdapter.client.domains.list as AsyncMock).mockResolvedValue([
       { domain: 'example.com', status: 'active' },
       { domain: 'api.example.com', status: 'pending' },
     ]);
-    (mockAdapter.client.domains.update as jest.Mock<any>).mockResolvedValue('domain-updated');
+    (mockAdapter.client.domains.update as AsyncMock).mockResolvedValue('domain-updated');
   });
 
   afterEach(() => {

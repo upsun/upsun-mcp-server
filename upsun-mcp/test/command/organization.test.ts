@@ -1,6 +1,6 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerOrganization } from '../../src/command/organization';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerOrganization } from '../../src/command/organization.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 // Mock the logger module
