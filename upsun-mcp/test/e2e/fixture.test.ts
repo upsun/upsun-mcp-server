@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import type { McpSession } from '../shared/mcp.js';
-import { fixtureGap, type Fixture } from '../shared/readTools.js';
+import { caseGap, type Fixture } from '../shared/readTools.js';
 import type { E2eConfig } from './helpers/config.js';
 import { resolveFixture } from './helpers/fixture.js';
 
@@ -76,31 +76,49 @@ describe('resolveFixture', () => {
   });
 });
 
-describe('fixtureGap', () => {
+describe('caseGap', () => {
   const base: Fixture = { projectId: 'proj', environmentName: 'main' };
 
   it('runs a case whose value is present', () => {
-    expect(fixtureGap('backupId', { ...base, backupId: 'backup-1' })).toBeUndefined();
+    expect(caseGap({ needs: 'backupId' }, { ...base, backupId: 'backup-1' })).toBeUndefined();
   });
 
   it('fails a case when the fixture has no backup', () => {
-    expect(fixtureGap('backupId', base)).toEqual({
+    expect(caseGap({ needs: 'backupId' }, base)).toEqual({
       action: 'fail',
       reason: expect.stringContaining('the fixture has no backupId'),
     });
   });
 
   it('skips a case when an optional value is missing', () => {
-    expect(fixtureGap('domainName', base)).toEqual({
+    expect(caseGap({ needs: 'domainName' }, base)).toEqual({
       action: 'skip',
       reason: 'the fixture has no domainName',
+    });
+  });
+
+  // On staging the Observability calls fail, so their values are invalid; the skip flag must win.
+  it('skips an Observability case with the skip flag, even when its value is invalid', () => {
+    const fixture = { ...base, invalid: { transaction: 'get-environment-transactions failed' } };
+    expect(
+      caseGap({ needs: 'transaction', observability: true }, fixture, {
+        skipObservability: 'MCP_E2E_SKIP_OBSERVABILITY=1',
+      })
+    ).toEqual({ action: 'skip', reason: 'MCP_E2E_SKIP_OBSERVABILITY=1' });
+  });
+
+  it('fails an Observability case whose value is invalid without the skip flag', () => {
+    const fixture = { ...base, invalid: { transaction: 'get-environment-transactions failed' } };
+    expect(caseGap({ needs: 'transaction', observability: true }, fixture)).toEqual({
+      action: 'fail',
+      reason: 'get-environment-transactions failed',
     });
   });
 
   // An optional value read from a malformed list fails: only an empty list may skip.
   it('fails a case whose optional value came from a malformed list', () => {
     const fixture = { ...base, invalid: { domainName: 'the first item of the list has no name' } };
-    expect(fixtureGap('domainName', fixture)).toEqual({
+    expect(caseGap({ needs: 'domainName' }, fixture)).toEqual({
       action: 'fail',
       reason: 'the first item of the list has no name',
     });

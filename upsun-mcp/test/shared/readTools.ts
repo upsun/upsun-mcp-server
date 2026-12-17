@@ -47,7 +47,7 @@ const OPTIONAL_KEYS: FixtureKey[] = [
   'profilingApp',
 ];
 
-interface ToolCase {
+export interface ToolCase {
   /** Test name; defaults to the tool name. */
   name?: string;
   tool: string;
@@ -263,11 +263,19 @@ export interface ReadToolOptions {
   skipObservability?: string;
 }
 
-/** Tells whether a case that needs `key` must run, be skipped, or fail with the given reason. */
-export function fixtureGap(
-  key: FixtureKey | undefined,
-  fixture: Fixture
+/**
+ * Tells whether a case must run, be skipped, or fail with the given reason. The Observability
+ * skip comes first: on staging, the Observability values are invalid because their calls fail.
+ */
+export function caseGap(
+  c: Pick<ToolCase, 'needs' | 'observability'>,
+  fixture: Fixture,
+  options: ReadToolOptions = {}
 ): { action: 'skip' | 'fail'; reason: string } | undefined {
+  if (c.observability && options.skipObservability) {
+    return { action: 'skip', reason: options.skipObservability };
+  }
+  const key = c.needs;
   if (!key) {
     return undefined;
   }
@@ -300,11 +308,7 @@ export function describeReadTools(
   describe('read tools', () => {
     for (const c of CASES) {
       const name = c.name ?? c.tool;
-      if (c.observability && options.skipObservability) {
-        it.skip(`${name} (skipped: ${options.skipObservability})`, () => {});
-        continue;
-      }
-      const gap = fixtureGap(c.needs, fixture);
+      const gap = caseGap(c, fixture, options);
       if (gap?.action === 'skip') {
         it.skip(`${name} (skipped: ${gap.reason})`, () => {});
         continue;
