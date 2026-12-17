@@ -849,6 +849,16 @@ describe('Blackfire profile Command Module', () => {
       );
     });
 
+    it('a 304 reply from a cache', async () => {
+      handler = (_req, res) => {
+        res.writeHead(304);
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow(
+        `${origin()} answered 304 Not Modified: a cache served the request, so it was not profiled.`
+      );
+    });
+
     it('a redirect without a Location header', async () => {
       handler = (_req, res) => {
         res.writeHead(302);

@@ -316,6 +316,12 @@ function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders):
   if (headers['x-blackfire-response'] !== undefined) {
     return status;
   }
+  if (status === 304) {
+    throw new Error(
+      `${url.origin} answered 304 Not Modified: a cache served the request, so it was not ` +
+        'profiled. Check that the app and its cache honor the cache-bypass headers.'
+    );
+  }
   if (status >= 300 && status < 400) {
     if (headers.location === undefined) {
       throw new Error(
