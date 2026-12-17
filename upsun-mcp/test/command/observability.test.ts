@@ -14,6 +14,8 @@ jest.mock('../../src/core/logger', () => ({
 
 const env = { project_id: 'abcdefghijklm', environment_name: 'main' };
 const range = { ...env, from: 100, to: 200 };
+// The tool arguments before the input schema converts them; the callbacks get `range`.
+const rangeArgs = { ...env, from: '2026-12-15T09:27:03Z', to: '2026-12-16T09:27:03Z' };
 const href = (path: string): object => ({ href: path });
 
 const entrypointBody = {
@@ -181,29 +183,43 @@ describe('Observability Command Module', () => {
     });
 
     it('requires service with view "service" and refuses it with the other views', () => {
-      expect(schemaAccepts('get-environment-resources', { ...range, view: 'service' })).toBe(false);
+      expect(schemaAccepts('get-environment-resources', { ...rangeArgs, view: 'service' })).toBe(
+        false
+      );
       expect(
-        schemaAccepts('get-environment-resources', { ...range, view: 'overview', service: 'app' })
+        schemaAccepts('get-environment-resources', {
+          ...rangeArgs,
+          view: 'overview',
+          service: 'app',
+        })
       ).toBe(false);
       expect(
-        schemaAccepts('get-environment-resources', { ...range, view: 'service', service: 'app' })
+        schemaAccepts('get-environment-resources', {
+          ...rangeArgs,
+          view: 'service',
+          service: 'app',
+        })
       ).toBe(true);
     });
 
     it('refuses the arguments that the selected view does not take', () => {
       expect(
-        schemaAccepts('get-environment-resources', { ...range, view: 'overview', aggs: ['avg'] })
+        schemaAccepts('get-environment-resources', {
+          ...rangeArgs,
+          view: 'overview',
+          aggs: ['avg'],
+        })
       ).toBe(false);
       expect(
         schemaAccepts('get-environment-resources', {
-          ...range,
+          ...rangeArgs,
           view: 'service',
           service: 'app',
           services: ['db'],
         })
       ).toBe(false);
       expect(
-        schemaAccepts('get-environment-resources', { ...range, view: 'summary', aggs: ['avg'] })
+        schemaAccepts('get-environment-resources', { ...rangeArgs, view: 'summary', aggs: ['avg'] })
       ).toBe(true);
     });
   });
@@ -246,10 +262,18 @@ describe('Observability Command Module', () => {
 
     it('refuses keys with view "caches"', () => {
       expect(
-        schemaAccepts('get-environment-server-metrics', { ...range, view: 'caches', keys: ['wt'] })
+        schemaAccepts('get-environment-server-metrics', {
+          ...rangeArgs,
+          view: 'caches',
+          keys: ['wt'],
+        })
       ).toBe(false);
       expect(
-        schemaAccepts('get-environment-server-metrics', { ...range, view: 'global', keys: ['wt'] })
+        schemaAccepts('get-environment-server-metrics', {
+          ...rangeArgs,
+          view: 'global',
+          keys: ['wt'],
+        })
       ).toBe(true);
     });
   });
@@ -276,6 +300,47 @@ describe('Observability Command Module', () => {
       );
 
       expect(result).toEqual(transactionsBody);
+    });
+  });
+
+  describe('time range', () => {
+    it('sends from and to as the Unix seconds of the RFC 3339 date-times', async () => {
+      tools.respondWith(transactionsBody);
+      const input = tools.configs['get-environment-transactions'].inputSchema.parse(rangeArgs);
+
+      await tools.callbacks['get-environment-transactions'](input);
+
+      const url = tools.requestedUrl();
+      expect(url.searchParams.get('from')).toBe('1797326823');
+      expect(url.searchParams.get('to')).toBe('1797413223');
+    });
+
+    it('sends the same Unix seconds for a date-time with an offset other than Z', async () => {
+      tools.respondWith(transactionsBody);
+      const input = tools.configs['get-environment-transactions'].inputSchema.parse({
+        ...rangeArgs,
+        from: '2026-12-15T10:27:03+01:00',
+      });
+
+      await tools.callbacks['get-environment-transactions'](input);
+
+      expect(tools.requestedUrl().searchParams.get('from')).toBe('1797326823');
+    });
+
+    it.each([
+      ['a Unix timestamp', 1797326823],
+      ['a date-time without an offset', '2026-12-15T09:27:03'],
+      ['a date without a time', '2026-12-15'],
+    ])('refuses %s as from, with an issue on from', (_, from) => {
+      const result = tools.configs['get-environment-transactions'].inputSchema.safeParse({
+        ...rangeArgs,
+        from,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error.issues.map((issue: { path: unknown[] }) => issue.path)).toEqual([
+        ['from'],
+      ]);
     });
   });
 

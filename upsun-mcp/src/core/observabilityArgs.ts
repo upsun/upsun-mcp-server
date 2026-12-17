@@ -6,10 +6,43 @@ import { z } from 'zod';
 
 type EnumLike = Readonly<Record<string, string | number>>;
 
+const DATE_TIME_ERROR =
+  'Expected an RFC 3339 date-time with an offset, for example 2026-12-15T09:27:03Z.';
+const isoDateTime = z.iso.datetime({ offset: true });
+
+/** An RFC 3339 date-time with an offset. */
+function rfc3339(): z.ZodString {
+  // RFC 3339 allows a lowercase "t" and "z", but the zod check and its published pattern take only
+  // uppercase: check an uppercase copy, and publish only the JSON Schema "date-time" format.
+  return z
+    .string({ error: DATE_TIME_ERROR })
+    .overwrite(value => value.toUpperCase())
+    .refine(value => isoDateTime.safeParse(value).success, { error: DATE_TIME_ERROR })
+    .meta({ format: 'date-time' });
+}
+
+/** An RFC 3339 date-time with an offset, kept as a string. */
+export function dateTimeString(description: string): z.ZodString {
+  return rfc3339().describe(description);
+}
+
+/** An RFC 3339 date-time with an offset, converted to the Unix seconds that the API takes. */
+export function dateTime(
+  description: string
+): z.ZodPipe<z.ZodString, z.ZodTransform<number, string>> {
+  return rfc3339()
+    .transform(value => Math.floor(Date.parse(value) / 1000))
+    .describe(description);
+}
+
 /** Time range that the SDK method requires. */
 export const requiredTimeRange = {
-  from: z.number().int().describe('Start of the time range, as a Unix timestamp in seconds.'),
-  to: z.number().int().describe('End of the time range, as a Unix timestamp in seconds.'),
+  from: dateTime(
+    'Start of the time range, as an RFC 3339 date-time, for example 2026-12-15T09:27:03Z.'
+  ),
+  to: dateTime(
+    'End of the time range, as an RFC 3339 date-time, for example 2026-12-15T09:27:03Z.'
+  ),
 };
 
 /** Time range that the SDK method takes as optional. */

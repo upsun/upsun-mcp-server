@@ -8,8 +8,8 @@ const h = useHarness();
 const range = {
   project_id: SEED.projectId,
   environment_name: SEED.environmentName,
-  from: LOG_BASE_TIME,
-  to: LOG_BASE_TIME + LOG_ENTRY_COUNT * 10,
+  from: new Date(LOG_BASE_TIME * 1000).toISOString(),
+  to: new Date((LOG_BASE_TIME + LOG_ENTRY_COUNT * 10) * 1000).toISOString(),
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,6 +44,17 @@ describe('get-environment-log-overview', () => {
     expect(
       await h.session.callError('get-environment-log-overview', { ...range, severities: ['ERROR'] })
     ).toContain('severities_mode is required');
+    expect(h.api.requests.length).toBe(before);
+  });
+
+  it.each([
+    ['a Unix timestamp', LOG_BASE_TIME],
+    ['a date-time without an offset', '2026-10-26T07:33:20'],
+  ])('refuses %s as from, before calling the API', async (_, from) => {
+    const before = h.api.requests.length;
+    expect(await h.session.callError('get-environment-log-overview', { ...range, from })).toContain(
+      'from: Expected an RFC 3339 date-time with an offset'
+    );
     expect(h.api.requests.length).toBe(before);
   });
 

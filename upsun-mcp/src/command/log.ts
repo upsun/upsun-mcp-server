@@ -18,6 +18,7 @@ import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
 import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
+import { requiredTimeRange } from '../core/observabilityArgs.js';
 
 const log = createLogger('MCP:Tool:log-commands');
 
@@ -51,8 +52,7 @@ function stringFilter(description: string): z.ZodOptional<z.ZodArray<z.ZodString
 const logFilterShape = {
   project_id: Schema.projectId(),
   environment_name: Schema.environmentName(),
-  from: z.number().int().describe('Start of the time range, as a Unix timestamp in seconds.'),
-  to: z.number().int().describe('End of the time range, as a Unix timestamp in seconds.'),
+  ...requiredTimeRange,
   severities: z.array(z.enum(LogsQuerySeveritiesEnum)).min(1).optional(),
   severities_mode: filterMode('severities'),
   services: stringFilter('Service names.'),

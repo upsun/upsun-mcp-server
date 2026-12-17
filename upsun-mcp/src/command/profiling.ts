@@ -19,7 +19,12 @@ import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
 import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
-import { filterMode, optionalTimeRange, stringList } from '../core/observabilityArgs.js';
+import {
+  dateTimeString,
+  filterMode,
+  optionalTimeRange,
+  stringList,
+} from '../core/observabilityArgs.js';
 
 const log = createLogger('MCP:Tool:profiling-commands');
 
@@ -52,16 +57,12 @@ const listProfilesSchema = z.object({
   is_public: z.enum(BlackfireProfilesListIsPublicEnum).optional().describe('"true" or "false".'),
   sort_by: z.enum(BlackfireProfilesListSortByEnum).optional().describe('Sort field.'),
   sort_order: z.enum(BlackfireProfilesListSortOrderEnum).optional().describe('"asc" or "desc".'),
-  start_date: z.iso
-    .datetime({ offset: true })
-    .optional()
-    .describe(
-      'Profiles made at or after this ISO 8601 date-time, for example 2026-12-01T09:00:00+01:00.'
-    ),
-  end_date: z.iso
-    .datetime({ offset: true })
-    .optional()
-    .describe('Profiles made at or before this ISO 8601 date-time.'),
+  start_date: dateTimeString(
+    'Profiles made at or after this RFC 3339 date-time, for example 2026-12-15T09:27:03Z.'
+  ).optional(),
+  end_date: dateTimeString(
+    'Profiles made at or before this RFC 3339 date-time, for example 2026-12-15T09:27:03Z.'
+  ).optional(),
   status_code: z.enum(BlackfireProfilesListStatusCodeEnum).optional().describe('Profile status.'),
   owner: stringList('Profile owners.'),
   owner_mode: filterMode(Mode, 'owner'),
