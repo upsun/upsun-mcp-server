@@ -53,6 +53,15 @@ describe('resolveFixture', () => {
     });
   });
 
+  // list-environment-profiles needs a transaction, so it is not called when the transactions fail.
+  it('records the profile as invalid when the transactions call failed', async () => {
+    const fixture = await resolve({}, ['get-environment-transactions']);
+    expect(fixture.invalid).toEqual({
+      transaction: 'get-environment-transactions failed',
+      profileUuid: 'no transaction to list the profiles of: get-environment-transactions failed',
+    });
+  });
+
   it('records a list whose first item has no ID as invalid', async () => {
     const fixture = await resolve({ 'list-backup': [{}], 'list-domain': [{ name: '' }] });
     expect(fixture.invalid).toEqual({

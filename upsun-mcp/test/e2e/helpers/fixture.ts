@@ -111,6 +111,10 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
       invalid[key] = `${tool} failed`;
     }
   }
+  // The profile is read from the transaction, so it cannot be read when the transaction is invalid.
+  if (invalid.transaction) {
+    invalid.profileUuid = `no transaction to list the profiles of: ${invalid.transaction}`;
+  }
 
   return {
     organizationId: project?.organization,
