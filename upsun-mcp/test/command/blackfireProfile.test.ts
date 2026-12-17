@@ -31,6 +31,13 @@ const mockLogger = {
 jest.unstable_mockModule('../../src/core/logger.js', () => ({
   createLogger: jest.fn(() => mockLogger),
 }));
+const spanAttributes: [string, unknown][] = [];
+jest.unstable_mockModule('../../src/core/telemetry.js', () => ({
+  withSpan: (_tracer: string, _name: string, fn: () => unknown) => fn(),
+  withSpanAsync: (_tracer: string, _name: string, fn: () => unknown) => fn(),
+  addSpanAttribute: (key: string, value: unknown) => spanAttributes.push([key, value]),
+  addSpanEvent: () => {},
+}));
 
 process.env.SKIP_DOTENV_LOAD = 'true';
 const { registerBlackfireProfile, buildBlackfireQuery, timing } =
@@ -154,6 +161,7 @@ describe('Blackfire profile Command Module', () => {
 
   beforeEach(() => {
     logCalls.length = 0;
+    spanAttributes.length = 0;
     targetRequests = [];
     handler = profiled;
     (blackfireConfig as any).allowInsecureTargets = true;
@@ -449,6 +457,16 @@ describe('Blackfire profile Command Module', () => {
       expect(logCalls.length).toBeGreaterThan(0);
       expect(output).not.toContain(SERVER_TOKEN);
       expect(output).not.toContain(SERVER_UUID);
+    });
+
+    // The url and the body are the caller's data: a login form or a token in the query string.
+    it('records neither the url nor the body in the trace span', async () => {
+      const secretUrl = url('/login?token=caller-token');
+      await unsafe({ url: secretUrl, body: 'password=caller-password' });
+      expect(spanAttributes).toContainEqual(['tool.name', 'create-blackfire-profile-unsafe']);
+      const recorded = JSON.stringify(spanAttributes);
+      expect(recorded).not.toContain('caller-token');
+      expect(recorded).not.toContain('caller-password');
     });
   });
 

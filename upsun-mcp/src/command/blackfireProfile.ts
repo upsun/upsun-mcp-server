@@ -573,8 +573,11 @@ export function registerBlackfireProfile(adapter: McpAdapter): void {
         method: z.string().describe('HTTP method: GET or HEAD.'),
       },
     },
-    ToolWrapper.trace(SAFE_TOOL, (input: ProfileInput) =>
-      createProfile(adapter, SAFE_TOOL, SAFE_METHODS, input)
+    // The url and the body can hold the caller's secrets: they stay out of the span.
+    ToolWrapper.trace(
+      SAFE_TOOL,
+      (input: ProfileInput) => createProfile(adapter, SAFE_TOOL, SAFE_METHODS, input),
+      { logParams: false }
     )
   );
 
@@ -593,8 +596,10 @@ export function registerBlackfireProfile(adapter: McpAdapter): void {
           content_type: z.string().optional().describe('Content-Type of the request body.'),
         },
       },
-      ToolWrapper.trace(UNSAFE_TOOL, (input: ProfileInput) =>
-        createProfile(adapter, UNSAFE_TOOL, UNSAFE_METHODS, input)
+      ToolWrapper.trace(
+        UNSAFE_TOOL,
+        (input: ProfileInput) => createProfile(adapter, UNSAFE_TOOL, UNSAFE_METHODS, input),
+        { logParams: false }
       )
     );
   }
