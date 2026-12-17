@@ -7,7 +7,7 @@ import {
 import {
   registerContinuousProfiling,
   summarizeFlamebearer,
-} from '../../src/command/continuousProfiling';
+} from '../../src/command/continuousProfiling.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 import { parsedText, registerTools, ToolRegistry } from '../helpers/tool-registry.js';
 

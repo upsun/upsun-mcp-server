@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { lean } from '../../src/core/lean';
+import { lean } from '../../src/core/lean.js';
 
 /**
  * Behavioral gate for MR1 lean output (denylist).

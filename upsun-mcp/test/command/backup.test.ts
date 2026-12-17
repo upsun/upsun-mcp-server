@@ -1,8 +1,8 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { Configuration } from 'upsun-sdk-node';
 import { z } from 'zod';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerBackup } from '../../src/command/backup';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerBackup } from '../../src/command/backup.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 // --- GLOBAL MOCKS & CONSTANTS ---

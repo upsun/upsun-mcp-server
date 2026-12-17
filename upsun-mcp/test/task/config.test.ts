@@ -1,6 +1,6 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
-import { McpAdapter } from '../../src/core/adapter';
-import { registerConfig } from '../../src/task/config';
+import { McpAdapter } from '../../src/core/adapter.js';
+import { registerConfig } from '../../src/task/config.js';
 
 // Mock the logger module
 const mockLogger = {

@@ -13,7 +13,7 @@ export class McpSession {
     token: string | undefined,
     headers: Record<string, string> = {}
   ): Promise<McpSession> {
-    const client = new Client({ name: 'upsun-mcp-integration', version: '1.0.0' });
+    const client = new Client({ name: 'upsun-mcp-test', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
       requestInit: { headers: { ...headers, ...(token && { Authorization: `Bearer ${token}` }) } },
     });
@@ -69,6 +69,51 @@ export class McpSession {
     return resultText(result);
   }
 }
+
+/** Sends a bare `initialize` request, to check the HTTP status of an authorization header. */
+export function postInitialize(
+  mcpUrl: string,
+  authorization?: string
+): Promise<globalThis.Response> {
+  return fetch(mcpUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...(authorization ? { authorization } : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'upsun-mcp-test', version: '1.0.0' },
+      },
+    }),
+  });
+}
+
+const base64url = (value: object): string =>
+  Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/** Bad bearer tokens made from a valid one; `undefined` means no Authorization header. */
+export const DERIVED_BAD_TOKENS: [string, (token: string) => string | undefined][] = [
+  ['no Authorization header', () => undefined],
+  ['a token that is not a JWT', () => 'not-a-jwt'],
+  [
+    'an unsigned token (alg none)',
+    token => `${base64url({ alg: 'none', typ: 'JWT' })}.${token.split('.')[1]}.`,
+  ],
+  [
+    'a tampered signature',
+    token => {
+      const [header, payload, signature] = token.split('.');
+      return `${header}.${payload}.${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
+    },
+  ],
+];
 
 function resultText(result: CallToolResult): string {
   return result.content

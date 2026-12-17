@@ -1,6 +1,6 @@
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWTPayload } from 'jose';
-import { JwtTokenVerifier } from '../../src/core/authentication';
+import { JwtTokenVerifier } from '../../src/core/authentication.js';
 
 export const TEST_ISSUER = 'https://auth.test';
 export const TEST_RESOURCE = 'https://mcp.test/mcp';

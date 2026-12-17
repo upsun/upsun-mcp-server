@@ -1,6 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
 
-import { UpsunMcpServer } from '../src/mcpUpsun';
+import { UpsunMcpServer } from '../src/mcpUpsun.js';
 
 const clientFor = (key: string, bearer = false) => {
   const server = new UpsunMcpServer();
