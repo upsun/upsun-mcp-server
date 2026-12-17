@@ -300,6 +300,10 @@ export function describeReadTools(
   describe('read tools', () => {
     for (const c of CASES) {
       const name = c.name ?? c.tool;
+      if (c.observability && options.skipObservability) {
+        it.skip(`${name} (skipped: ${options.skipObservability})`, () => {});
+        continue;
+      }
       const gap = fixtureGap(c.needs, fixture);
       if (gap?.action === 'skip') {
         it.skip(`${name} (skipped: ${gap.reason})`, () => {});
@@ -310,10 +314,6 @@ export function describeReadTools(
         it(name, () => {
           throw new Error(reason);
         });
-        continue;
-      }
-      if (c.observability && options.skipObservability) {
-        it.skip(`${name} (skipped: ${options.skipObservability})`, () => {});
         continue;
       }
       it(name, async () => {

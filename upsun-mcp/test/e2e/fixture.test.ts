@@ -6,20 +6,20 @@ import { resolveFixture } from './helpers/fixture.js';
 
 const config = { projectId: 'proj', environmentName: 'main' } as E2eConfig;
 
-/** A session whose tools answer from `results`; a tool not in it fails, as a broken call does. */
-function fakeSession(results: Record<string, unknown>): McpSession {
+/** A session whose tools answer from `results`, or an empty list; the `failing` tools throw. */
+function fakeSession(results: Record<string, unknown>, failing: string[]): McpSession {
   return {
     callJson: async (tool: string) => {
-      if (!(tool in results)) {
+      if (failing.includes(tool)) {
         throw new Error(`${tool} failed`);
       }
-      return results[tool];
+      return tool in results ? results[tool] : [];
     },
   } as unknown as McpSession;
 }
 
-const resolve = (results: Record<string, unknown>): Promise<Fixture> =>
-  resolveFixture(fakeSession(results), config);
+const resolve = (results: Record<string, unknown>, failing: string[] = []): Promise<Fixture> =>
+  resolveFixture(fakeSession(results, failing), config);
 
 describe('resolveFixture', () => {
   it('reads the first ID of each resource list', async () => {
@@ -36,12 +36,21 @@ describe('resolveFixture', () => {
     });
   });
 
-  it('leaves a value unset for an empty list or a failed call', async () => {
-    const fixture = await resolve({ 'list-backup': [], 'list-domain': [] });
+  it('leaves a value unset for an empty list', async () => {
+    const fixture = await resolve({});
     expect(fixture.backupId).toBeUndefined();
     expect(fixture.certificateId).toBeUndefined();
     expect(fixture.domainName).toBeUndefined();
     expect(fixture.invalid).toEqual({});
+  });
+
+  // A failed call must not read as an empty project, or its optional cases would be skipped.
+  it('records the values of a failed tool as invalid', async () => {
+    const fixture = await resolve({}, ['list-certificate', 'get-environment-observability']);
+    expect(fixture.invalid).toEqual({
+      certificateId: 'list-certificate failed',
+      service: 'get-environment-observability failed',
+    });
   });
 
   it('records a list whose first item has no ID as invalid', async () => {

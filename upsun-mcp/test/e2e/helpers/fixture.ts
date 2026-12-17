@@ -3,8 +3,8 @@ import type { Fixture, FixtureKey } from '../../shared/readTools.js';
 import type { E2eConfig } from './config.js';
 
 /**
- * Reads `field` of the first item of a list tool result. A failed call or an empty list gives
- * undefined; another shape records why in `invalid`, so that the cases that need it fail.
+ * Reads `field` of the first item of a list tool result. An empty list gives undefined; another
+ * shape records why in `invalid`, so that the cases that need it fail.
  */
 function firstField(
   list: unknown,
@@ -12,7 +12,7 @@ function firstField(
   key: FixtureKey,
   invalid: Partial<Record<FixtureKey, string>>
 ): string | undefined {
-  if (list === undefined || (Array.isArray(list) && list.length === 0)) {
+  if (Array.isArray(list) && list.length === 0) {
     return undefined;
   }
   const first: unknown = Array.isArray(list) ? list[0] : undefined;
@@ -27,16 +27,34 @@ function firstField(
   return undefined;
 }
 
+/** The tool that gives each fixture value. */
+const TOOL_OF_KEY: [string, FixtureKey][] = [
+  ['info-project', 'organizationId'],
+  ['list-route', 'primaryRoute'],
+  ['list-activity', 'activityId'],
+  ['list-backup', 'backupId'],
+  ['list-certificate', 'certificateId'],
+  ['list-domain', 'domainName'],
+  ['get-environment-observability', 'service'],
+  ['get-environment-transactions', 'transaction'],
+  ['list-environment-profiles', 'profileUuid'],
+  ['list-continuous-profiling-apps', 'profilingApp'],
+];
+
 /** Reads the IDs of the fixture project through the list tools. */
 export async function resolveFixture(session: McpSession, config: E2eConfig): Promise<Fixture> {
   const { projectId, environmentName } = config;
   const env = { project_id: projectId, environment_name: environmentName };
 
-  // A failed list call leaves its value unset, so the file still loads: the list tool's own case
-  // reports the error, and describeReadTools fails or skips the cases that need the value.
+  // A failed call gives undefined, so the file still loads: the tool's own case reports the
+  // error, and the values that it gives are recorded as invalid, so their cases fail.
+  const failed = new Set<string>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const read = (tool: string, args: Record<string, unknown>): Promise<any> =>
-    session.callJson(tool, args).catch(() => undefined);
+    session.callJson(tool, args).catch(() => {
+      failed.add(tool);
+      return undefined;
+    });
 
   const now = Math.floor(Date.now() / 1000);
   const lastDay = {
@@ -88,6 +106,11 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
   const backupId = firstField(backups, 'id', 'backupId', invalid);
   const certificateId = firstField(certificates, 'id', 'certificateId', invalid);
   const domainName = firstField(domains, 'name', 'domainName', invalid);
+  for (const [tool, key] of TOOL_OF_KEY) {
+    if (failed.has(tool)) {
+      invalid[key] = `${tool} failed`;
+    }
+  }
 
   return {
     organizationId: project?.organization,

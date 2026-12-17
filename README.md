@@ -901,9 +901,9 @@ machine; the access token comes from the Upsun CLI and is never printed.
 The suite reads a fixture project: a deployed environment of an organization, with a primary route, at least one
 complete push activity and one backup. The cases that need these values fail when the suite cannot read them. Some
 values are optional: certificates, domains, and the Observability values (a service, a transaction, a profile, and a
-continuous profiling app). When the project has none, the suite skips the cases that need it and gives the reason.
-When a list tool returns a malformed result, the cases that need its value fail. A skipped case did not check its
-tool: read the list of skipped cases after each run. The fixture that
+continuous profiling app). When the project has none (an empty list), the suite skips the cases that need it and
+gives the reason. When the tool that gives a value fails or returns a malformed result, the cases that need the value
+fail, optional or not. A skipped case did not check its tool: read the list of skipped cases after each run. The fixture that
 `npm run test:e2e:setup` makes gets no traffic, so it has no transaction or profile. The script creates the fixture
 on the `MCP_E2E_TARGET` target, with the CLI of that target. Staging accounts are reset every week, so create the
 staging fixture again when it is gone:
