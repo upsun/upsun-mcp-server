@@ -117,6 +117,48 @@ describe('Log Command Module', () => {
     expect(toolConfigs['query-environment-log'].description).toContain('100 entries');
   });
 
+  describe.each(['get-environment-log-overview', 'query-environment-log'])(
+    '%s description',
+    tool => {
+      it('warns that a crash often has severity INFO, so an ERROR filter misses it', () => {
+        expect(toolConfigs[tool].description).toContain(
+          'An app crash or stack trace often has severity INFO, one line per row'
+        );
+        expect(toolConfigs[tool].description).toContain(
+          'do not filter on ERROR alone to find crashes'
+        );
+      });
+
+      it('gives the maximum window of 45 days', () => {
+        expect(toolConfigs[tool].description).toContain('At most 45 days between `from` and `to`');
+      });
+
+      it('warns that the API drops filter values after the 45th with no error', () => {
+        expect(toolConfigs[tool].description).toContain(
+          'At most 45 values in a filter list: the API ignores the others with no error'
+        );
+      });
+    }
+  );
+
+  // Both tools share one log_kinds schema, so one check covers them.
+  it('says that no log_kinds returns all kinds and names each kind', () => {
+    const description = toolConfigs['query-environment-log'].inputSchema.log_kinds.description;
+    expect(description).toContain('When not set, the API returns all log kinds');
+    for (const kind of ['access', 'application', 'cron', 'deployment', 'platform']) {
+      expect(description).toContain(`"${kind}"`);
+    }
+  });
+
+  it('tells the agent to take totals from the overview filters, not from the time series', () => {
+    expect(toolConfigs['get-environment-log-overview'].description).toContain(
+      'The `filters` counts are exact'
+    );
+    expect(toolConfigs['get-environment-log-overview'].description).toContain(
+      'The time series can miss rows on a window of 14 days or more'
+    );
+  });
+
   describe('get-environment-log-overview', () => {
     it('maps the tool inputs to the overview route and its query parameters', async () => {
       respondWith(200, overviewBody);
