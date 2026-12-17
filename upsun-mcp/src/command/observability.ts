@@ -194,7 +194,7 @@ const httpBreakdownSchema = z.object({
 });
 
 const RESOURCES_VIEW_ARGS = {
-  overview: ['services', 'services_mode'],
+  overview: ['aggs', 'types', 'services', 'services_mode'],
   summary: ['aggs', 'types', 'services', 'services_mode'],
   service: ['service', 'aggs', 'types'],
 } as const;
@@ -216,8 +216,16 @@ const resourcesSchema = z
       .describe(
         'Required with view "service": a name from `services` of get-environment-observability.'
       ),
-    aggs: enumList(ResourcesSummaryAggsEnum, 'Aggregations, such as "avg" or "p95".'),
-    types: enumList(ResourcesSummaryTypesEnum, 'Resource types, such as "cpu" or "memory".'),
+    aggs: z
+      .array(z.enum(ResourcesSummaryAggsEnum))
+      .min(1)
+      .default(['avg', 'max', 'p95'])
+      .describe('Aggregations, such as "avg" or "p95".'),
+    types: z
+      .array(z.enum(ResourcesSummaryTypesEnum))
+      .min(1)
+      .default(['cpu', 'memory'])
+      .describe('Resource types, such as "cpu" or "memory".'),
     services: stringList('Service names.'),
     services_mode: filterMode(ResourcesSummaryServicesModeEnum, 'services'),
     full: Schema.full(),
@@ -363,7 +371,8 @@ export function registerObservability(adapter: McpAdapter): void {
       annotations: { readOnlyHint: true },
       description:
         'Get the resources (CPU, memory, disk, pressure) of an environment. For view "service", ' +
-        'take `service` from `services` of get-environment-observability.',
+        'take `service` from `services` of get-environment-observability. Without `types`, the ' +
+        'tool reads cpu and memory. Without `aggs`, it reads avg, max and p95.',
       inputSchema: resourcesSchema,
     },
     ToolWrapper.trace('get-environment-resources', async input => {

@@ -242,6 +242,18 @@ const CASES: ToolCase[] = [
     observability: true,
   },
   {
+    name: 'get-environment-resources overview with the default types and aggs',
+    tool: 'get-environment-resources',
+    args: f => ({ ...env(f), ...lastHour(), view: 'overview' }),
+    observability: true,
+  },
+  {
+    name: 'get-environment-resources summary with the default types and aggs',
+    tool: 'get-environment-resources',
+    args: f => ({ ...env(f), ...lastHour(), view: 'summary' }),
+    observability: true,
+  },
+  {
     tool: 'get-environment-resources',
     args: f => ({ ...env(f), ...lastHour(), view: 'service', service: f.service }),
     needs: 'service',

@@ -160,34 +160,55 @@ describe('Observability Command Module', () => {
   });
 
   describe('get-environment-resources', () => {
+    // The MCP server parses the input with the schema before the call, which fills the defaults.
+    async function callResources(input: Record<string, unknown>): Promise<URL> {
+      tools.respondWith({});
+      const parsed = tools.configs['get-environment-resources'].inputSchema.parse(input);
+      await tools.callbacks['get-environment-resources'](parsed);
+      return tools.requestedUrl();
+    }
+
     it.each([
-      ['overview', 'resources/overview'],
-      ['summary', 'resources/summary'],
-    ])('calls the %s view', async (view, path) => {
-      tools.respondWith({});
+      ['overview', {}, 'resources/overview'],
+      ['summary', {}, 'resources/summary'],
+      ['service', { service: 'app' }, 'resources/service/app'],
+    ])(
+      'calls the %s view with cpu and memory, and avg, max and p95 by default',
+      async (view, extra, path) => {
+        const url = await callResources({ ...rangeArgs, view, ...extra });
 
-      await tools.callbacks['get-environment-resources']({ ...range, view });
+        expect(url.pathname).toBe(
+          `/projects/abcdefghijklm/environments/main/observability/${path}`
+        );
+        expect(url.searchParams.getAll('types[]')).toEqual(['cpu', 'memory']);
+        expect(url.searchParams.getAll('aggs[]')).toEqual(['avg', 'max', 'p95']);
+      }
+    );
 
-      expect(tools.requestedUrl().pathname).toBe(
-        `/projects/abcdefghijklm/environments/main/observability/${path}`
-      );
-    });
-
-    it('calls the service view with the service in the path', async () => {
-      tools.respondWith({});
-
-      await tools.callbacks['get-environment-resources']({
-        ...range,
-        view: 'service',
-        service: 'app',
-        types: ['cpu'],
+    it.each([
+      ['overview', {}],
+      ['summary', {}],
+      ['service', { service: 'app' }],
+    ])('sends the types and aggs given with the %s view', async (view, extra) => {
+      const url = await callResources({
+        ...rangeArgs,
+        view,
+        ...extra,
+        types: ['disk'],
+        aggs: ['p99'],
       });
 
-      const url = tools.requestedUrl();
-      expect(url.pathname).toBe(
-        '/projects/abcdefghijklm/environments/main/observability/resources/service/app'
-      );
-      expect(url.searchParams.getAll('types[]')).toEqual(['cpu']);
+      expect(url.searchParams.getAll('types[]')).toEqual(['disk']);
+      expect(url.searchParams.getAll('aggs[]')).toEqual(['p99']);
+    });
+
+    it('refuses an empty list of types or aggs', () => {
+      expect(
+        schemaAccepts('get-environment-resources', { ...rangeArgs, view: 'summary', types: [] })
+      ).toBe(false);
+      expect(
+        schemaAccepts('get-environment-resources', { ...rangeArgs, view: 'summary', aggs: [] })
+      ).toBe(false);
     });
 
     it('requires service with view "service" and refuses it with the other views', () => {
@@ -214,20 +235,17 @@ describe('Observability Command Module', () => {
       expect(
         schemaAccepts('get-environment-resources', {
           ...rangeArgs,
-          view: 'overview',
-          aggs: ['avg'],
-        })
-      ).toBe(false);
-      expect(
-        schemaAccepts('get-environment-resources', {
-          ...rangeArgs,
           view: 'service',
           service: 'app',
           services: ['db'],
         })
       ).toBe(false);
       expect(
-        schemaAccepts('get-environment-resources', { ...rangeArgs, view: 'summary', aggs: ['avg'] })
+        schemaAccepts('get-environment-resources', {
+          ...rangeArgs,
+          view: 'overview',
+          services: ['db'],
+        })
       ).toBe(true);
     });
   });

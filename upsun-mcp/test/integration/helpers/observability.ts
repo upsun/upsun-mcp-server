@@ -241,12 +241,16 @@ export function handleObservabilityRead(
     case '/observability/http/breakdown/urls':
     case '/observability/http/breakdown/ips':
     case '/observability/http/breakdown/user-agents':
-    case '/observability/resources/overview':
-    case '/observability/resources/summary':
-    case '/observability/resources/service/app':
     case '/observability/server/caches':
     case '/observability/server/top-spans':
       return ok({ data: [], _links: { self: link('') } });
+    case '/observability/resources/overview':
+    case '/observability/resources/summary':
+    case '/observability/resources/service/app':
+      // The API requires types and aggs.
+      return params.getAll('types[]').length && params.getAll('aggs[]').length
+        ? ok({ data: [], _links: { self: link('') } })
+        : undefined;
     case '/observability/server':
       // The API requires keys.
       return params.getAll('keys[]').length ? ok({ data: [] }) : undefined;
