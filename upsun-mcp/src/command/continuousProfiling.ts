@@ -234,7 +234,13 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       description:
         'List the applications that send continuous profiling data, with their profile types. ' +
         'Pass a key of `applications` as `app`, and a key of its `profile_types` as ' +
-        '`profile_type`, to the other continuous profiling tools.',
+        '`profile_type`, to the other continuous profiling tools. ' +
+        'PHP, Python, Rust and Java apps send data with no setup; ' +
+        'Go, Node.js and Ruby apps need the profiler library in the app. ' +
+        'An app with HTTP traffic that is missing here is misconfigured or below the minimum ' +
+        'runtime version: see ' +
+        'https://developer.upsun.com/docs/observability/application-metrics/<lang>.md ' +
+        '(php, python, rust, java, go, nodejs, ruby).',
       inputSchema: z.object({ ...environmentShape, ...optionalTimeRange, full: Schema.full() }),
     },
     ToolWrapper.trace('list-continuous-profiling-apps', async input => {

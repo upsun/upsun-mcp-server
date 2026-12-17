@@ -190,6 +190,18 @@ describe('Continuous Profiling Command Module', () => {
     }
   });
 
+  it('says which apps need setup and where a missing app is documented', () => {
+    const { description } = tools.configs['list-continuous-profiling-apps'];
+
+    expect(description).toContain(
+      'to the other continuous profiling tools. PHP, Python, Rust and Java apps send data with ' +
+        'no setup; Go, Node.js and Ruby apps need the profiler library in the app. An app with ' +
+        'HTTP traffic that is missing here is misconfigured or below the minimum runtime version: ' +
+        'see https://developer.upsun.com/docs/observability/application-metrics/<lang>.md ' +
+        '(php, python, rust, java, go, nodejs, ruby).'
+    );
+  });
+
   it('lists the apps of the environment', async () => {
     const body = { applications: { app: { profile_types: { cpu: {} } } } };
     tools.respondWith(body);
