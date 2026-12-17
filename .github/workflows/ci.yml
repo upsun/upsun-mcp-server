@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 env:
   # Define the primary Node.js version for release, build, coverage uploads and badge generation
@@ -93,13 +91,6 @@ jobs:
         path-to-lcov: ./upsun-mcp/coverage/lcov.info
         base-path: ./upsun-mcp
         flag-name: Unit
-        
-    - name: Comment PR with coverage
-      if: matrix.node-version == env.PRIMARY_NODE_VERSION && github.event_name == 'pull_request'
-      uses: romeovs/lcov-reporter-action@v0.4.0
-      with:
-        lcov-file: ./upsun-mcp/coverage/lcov.info
-        github-token: ${{ secrets.GITHUB_TOKEN }}
         
     - name: Archive coverage artifacts
       if: matrix.node-version == env.PRIMARY_NODE_VERSION
