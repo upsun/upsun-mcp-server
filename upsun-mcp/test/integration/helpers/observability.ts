@@ -201,14 +201,21 @@ const frame = (name: string, filename: string | null, line: number | null): stri
   JSON.stringify({ filename, name, line });
 
 interface ReadResult {
+  status: number;
   contentType: string;
   body: string;
 }
 
 const ok = (body: unknown): ReadResult => ({
+  status: 200,
   contentType: 'application/json',
   body: JSON.stringify(body),
 });
+
+function readViolation(field: string, message: string): ReadResult {
+  const { status, body } = violation(field, message);
+  return { status, contentType: 'application/problem+json', body: JSON.stringify(body) };
+}
 
 /**
  * Answers the GET routes of the Observability API that the read tools call, other than the logs,
@@ -249,7 +256,7 @@ export function handleObservabilityRead(
     case '/observability/resources/service/app':
       for (const name of ['types', 'aggs']) {
         if (params.getAll(`${name}[]`).length === 0) {
-          return violation(name, `Parameter "${name}" is required.`);
+          return readViolation(name, `Parameter "${name}" is required.`);
         }
       }
       return ok({ data: [], _links: { self: link('') } });
@@ -291,7 +298,11 @@ export function handleObservabilityRead(
       return ok({ data: [] });
     case `/continuous-profiling/app/${CONPROF_APP}/merge`:
       if (params.get('out') === 'dot') {
-        return { contentType: 'text/vnd.graphviz', body: 'digraph "cpu" { N1 -> N2 }' };
+        return {
+          status: 200,
+          contentType: 'text/vnd.graphviz',
+          body: 'digraph "cpu" { N1 -> N2 }',
+        };
       }
       return ok({
         version: 1,
