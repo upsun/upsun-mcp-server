@@ -6,14 +6,24 @@ import { resolveFixture } from './helpers/fixture.js';
 
 const config = { projectId: 'proj', environmentName: 'main' } as E2eConfig;
 
-/** A session whose tools answer from `results`, or an empty list; the `failing` tools throw. */
+/** The result of each tool for a project that has none of the values. */
+const EMPTY: Record<string, unknown> = {
+  'info-project': {},
+  'list-route': {},
+  'get-environment-observability': { services: [] },
+  'get-environment-transactions': { transactions: { data: [] } },
+  'list-environment-profiles': { profiles: [] },
+  'list-continuous-profiling-apps': { applications: {} },
+};
+
+/** A session whose tools answer from `results`, then EMPTY, then []; the `failing` tools throw. */
 function fakeSession(results: Record<string, unknown>, failing: string[]): McpSession {
   return {
     callJson: async (tool: string) => {
       if (failing.includes(tool)) {
         throw new Error(`${tool} failed`);
       }
-      return tool in results ? results[tool] : [];
+      return { ...EMPTY, ...results }[tool] ?? [];
     },
   } as unknown as McpSession;
 }
@@ -62,6 +72,37 @@ describe('resolveFixture', () => {
     });
   });
 
+  it('reads the Observability values', async () => {
+    const fixture = await resolve({
+      'get-environment-observability': { services: ['app'] },
+      'get-environment-transactions': { transactions: { data: [{ transaction: 'GET /' }] } },
+      'list-environment-profiles': { profiles: [{ uuid: 'profile-1' }] },
+      'list-continuous-profiling-apps': { applications: { app: {} } },
+    });
+    expect(fixture).toMatchObject({
+      service: 'app',
+      transaction: 'GET /',
+      profileUuid: 'profile-1',
+      profilingApp: 'app',
+      invalid: {},
+    });
+  });
+
+  // A changed output shape must fail its cases, not read as a fixture with no traffic.
+  it('records an Observability result of another shape as invalid', async () => {
+    const fixture = await resolve({
+      'get-environment-observability': {},
+      'get-environment-transactions': { transactions: [{ transaction: 'GET /' }] },
+      'list-continuous-profiling-apps': { applications: [] },
+    });
+    expect(fixture.invalid).toEqual({
+      service: 'the result holds no list',
+      transaction: 'the result holds no list',
+      profileUuid: 'no transaction to list the profiles of: the result holds no list',
+      profilingApp: 'the result holds no map',
+    });
+  });
+
   it('records a list whose first item has no ID as invalid', async () => {
     const fixture = await resolve({ 'list-backup': [{}], 'list-domain': [{ name: '' }] });
     expect(fixture.invalid).toEqual({
@@ -72,7 +113,7 @@ describe('resolveFixture', () => {
 
   it('records a result that is not a list as invalid', async () => {
     const fixture = await resolve({ 'list-certificate': { items: [] } });
-    expect(fixture.invalid).toEqual({ certificateId: 'the list tool did not return a list' });
+    expect(fixture.invalid).toEqual({ certificateId: 'the result holds no list' });
   });
 });
 

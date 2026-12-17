@@ -1,6 +1,8 @@
 import { generateKeyPair, SignJWT } from 'jose';
 import { DERIVED_BAD_TOKENS, postInitialize } from '../shared/mcp.js';
 import { describeReadTools } from '../shared/readTools.js';
+import type { E2eConfig } from '../e2e/helpers/config.js';
+import { resolveFixture } from '../e2e/helpers/fixture.js';
 import { useHarness } from './helpers/harness.js';
 import { SEED } from './helpers/mockApi.js';
 import { BLACKFIRE_TRANSACTION, CONPROF_APP, PROFILE_UUID } from './helpers/observability.js';
@@ -70,6 +72,23 @@ it('list-activity sends the environment, type, count and starts_at to the API', 
   expect(query.getAll('type')).toEqual(['environment.push', 'environment.deploy']);
   expect(query.get('count')).toBe('2');
   expect(query.get('starts_at')).toBe('2026-12-08T10:00:00+00:00');
+});
+
+it('resolveFixture reads every fixture value from the tool results', async () => {
+  const config = { projectId: SEED.projectId, environmentName: SEED.environmentName } as E2eConfig;
+  expect(await resolveFixture(h.session, config)).toMatchObject({
+    organizationId: SEED.organizationId,
+    primaryRoute: SEED.primaryRoute,
+    activityId: SEED.activityId,
+    backupId: SEED.backupId,
+    certificateId: SEED.certificateId,
+    domainName: SEED.domainName,
+    service: 'app',
+    transaction: BLACKFIRE_TRANSACTION,
+    profileUuid: PROFILE_UUID,
+    profilingApp: CONPROF_APP,
+    invalid: {},
+  });
 });
 
 describeReadTools(() => h.session, {

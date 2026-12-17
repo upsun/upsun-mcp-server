@@ -2,29 +2,44 @@ import type { McpSession } from '../../shared/mcp.js';
 import type { Fixture, FixtureKey } from '../../shared/readTools.js';
 import type { E2eConfig } from './config.js';
 
+type Invalid = Partial<Record<FixtureKey, string>>;
+
 /**
- * Reads `field` of the first item of a list tool result. An empty list gives undefined; another
- * shape records why in `invalid`, so that the cases that need it fail.
+ * Reads `field` of the first item of a list, or the first item itself when `field` is unset. An
+ * empty list gives undefined; another shape records why in `invalid`, so that its cases fail.
  */
 function firstField(
   list: unknown,
-  field: string,
+  field: string | undefined,
   key: FixtureKey,
-  invalid: Partial<Record<FixtureKey, string>>
+  invalid: Invalid
 ): string | undefined {
   if (Array.isArray(list) && list.length === 0) {
     return undefined;
   }
   const first: unknown = Array.isArray(list) ? list[0] : undefined;
   const value =
-    typeof first === 'object' && first ? (first as Record<string, unknown>)[field] : undefined;
+    field === undefined
+      ? first
+      : typeof first === 'object' && first
+        ? (first as Record<string, unknown>)[field]
+        : undefined;
   if (typeof value === 'string' && value !== '') {
     return value;
   }
   invalid[key] = Array.isArray(list)
-    ? `the first item of the list has no ${field}`
-    : 'the list tool did not return a list';
+    ? `the first item of the list has no ${field ?? 'name'}`
+    : 'the result holds no list';
   return undefined;
+}
+
+/** Reads the first key of a map, with the same rules as firstField. */
+function firstKey(map: unknown, key: FixtureKey, invalid: Invalid): string | undefined {
+  if (typeof map !== 'object' || map === null || Array.isArray(map)) {
+    invalid[key] = 'the result holds no map';
+    return undefined;
+  }
+  return Object.keys(map)[0];
 }
 
 /** The tool that gives each fixture value. */
@@ -84,7 +99,13 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     read('get-environment-transactions', lastDay),
     read('list-continuous-profiling-apps', env),
   ]);
-  const transaction: string | undefined = transactions?.transactions?.data?.[0]?.transaction;
+  const invalid: Invalid = {};
+  const transaction = firstField(
+    transactions?.transactions?.data,
+    'transaction',
+    'transaction',
+    invalid
+  );
   const profiles = transaction
     ? await read('list-environment-profiles', {
         ...env,
@@ -102,10 +123,14 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     ([, route]) => (route as { primary?: boolean }).primary
   )?.[0];
 
-  const invalid: Partial<Record<FixtureKey, string>> = {};
   const backupId = firstField(backups, 'id', 'backupId', invalid);
   const certificateId = firstField(certificates, 'id', 'certificateId', invalid);
   const domainName = firstField(domains, 'name', 'domainName', invalid);
+  const service = firstField(observability?.services, undefined, 'service', invalid);
+  const profileUuid = transaction
+    ? firstField(profiles?.profiles, 'uuid', 'profileUuid', invalid)
+    : undefined;
+  const profilingApp = firstKey(profilingApps?.applications, 'profilingApp', invalid);
   for (const [tool, key] of TOOL_OF_KEY) {
     if (failed.has(tool)) {
       invalid[key] = `${tool} failed`;
@@ -125,10 +150,10 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     backupId,
     certificateId,
     domainName,
-    service: observability?.services?.[0],
+    service,
     transaction,
-    profileUuid: profiles?.profiles?.[0]?.uuid,
-    profilingApp: Object.keys(profilingApps?.applications ?? {})[0],
+    profileUuid,
+    profilingApp,
     invalid,
   };
 }
