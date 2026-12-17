@@ -10,10 +10,6 @@ permissions:
   actions: read
   contents: read
 
-concurrency:
-  group: deploy-staging
-  cancel-in-progress: false
-
 env:
   UPSUN_PROJECT: tkizmoe6el7jw
 
@@ -22,6 +18,10 @@ jobs:
     name: Push to Upsun staging
     # workflow_run also fires for pull_request runs whose head branch is named main.
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # At job level, so that a run whose job is skipped cannot cancel a pending push.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     runs-on: ubuntu-latest
 
     steps:
