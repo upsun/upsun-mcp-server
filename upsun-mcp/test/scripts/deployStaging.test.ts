@@ -30,7 +30,13 @@ cat "$STUB_DIR/passed"
 `;
 const UPSUN_STUB = `#!/usr/bin/env bash
 case "$1" in
-  environment:info) cat "$STUB_DIR/staging_head" ;;
+  environment:info)
+    case "$2" in
+      head_commit) cat "$STUB_DIR/staging_head" ;;
+      deployment_state.last_deployment_successful) cat "$STUB_DIR/deployed" ;;
+      *) exit 2 ;;
+    esac
+    ;;
   push) echo "$*" > "$STUB_DIR/push.args" ;;
   *) exit 2 ;;
 esac
@@ -67,9 +73,10 @@ describe('deploy-staging.sh', () => {
     return git(['rev-parse', 'HEAD']);
   };
 
-  const run = (passed: string[], stagingHead: string) => {
+  const run = (passed: string[], stagingHead: string, deployed = 'true') => {
     writeFileSync(join(stubs, 'passed'), passed.map(sha => `${sha}\n`).join(''));
     writeFileSync(join(stubs, 'staging_head'), `${stagingHead}\n`);
+    writeFileSync(join(stubs, 'deployed'), `${deployed}\n`);
     return spawnSync('bash', [script], {
       cwd: repo,
       encoding: 'utf8',
@@ -161,6 +168,28 @@ describe('deploy-staging.sh', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(`Staging runs ${c3}, which contains ${c2}: nothing to push.`);
     expect(pushed()).toBeUndefined();
+  });
+
+  it('fails when staging contains the newest passed commit but its last deployment failed', () => {
+    // The push of that commit moved head_commit, then the build or the deploy hook failed.
+    const { c2, c3 } = mainLine();
+
+    const result = run([c2], c3, 'false');
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(
+      `Staging runs ${c3}, which contains ${c2}, but its last deployment failed: redeploy staging.`
+    );
+    expect(pushed()).toBeUndefined();
+  });
+
+  it('pushes a newer commit even when the last staging deployment failed', () => {
+    const { c1, c3 } = mainLine();
+
+    const result = run([c3], c1, 'false');
+
+    expect(result.status).toBe(0);
+    expect(pushed()).toBe(`push ${c3} --target staging --project proj --wait`);
   });
 
   it('fails when no commit of main passed CI', () => {

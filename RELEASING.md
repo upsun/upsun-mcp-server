@@ -1,7 +1,7 @@
 # Releasing
 
 Releases are tagged `vX.Y.Z`, published as GitHub releases, and deployed to
-Upsun by hand. These steps are written for a maintainer or a coding agent to
+Upsun production by hand. Staging gets each commit of `main` that passes CI. These steps are written for a maintainer or a coding agent to
 follow.
 
 ## 1. Choose the version
@@ -61,21 +61,27 @@ The server runs on an Upsun project with two environments:
 - `staging`: a child of `main` at `https://mcp.upsun.plat.farm/`, with the
   staging Auth at `auth.upsun.plat.farm`. It uses automatic deployments. The
   `Deploy staging` workflow pushes the newest commit of `main` that passed CI
-  to it after each CI run of `main`, with the `STAGING_UPSUN_TOKEN` repository
+  to it after each successful CI run of a push to `main`, with the `STAGING_UPSUN_TOKEN` repository
   secret: the API token of a machine user with the contributor role on the
   `staging` environment type only. Staging is never paused.
 
 1. Make sure that staging runs the release: the staging commit must be the
    release PR's merge commit or contain it. A `Deploy staging` run can be
    cancelled or skip its push when a newer commit reaches staging first, so
-   check the staging commit, not the run:
+   check the staging commit, not the run. The staging commit changes on a
+   push even when the deployment then fails, so also check that the last
+   deployment succeeded:
 
    ```bash
    git fetch origin
    git merge-base --is-ancestor <merge-commit> \
      "$(upsun environment:info -p <project-id> -e staging head_commit)" \
      && echo "staging runs the release"
+   upsun environment:info -p <project-id> -e staging \
+     deployment_state.last_deployment_successful
    ```
+
+   The second command must print `true`.
 
 2. Smoke-test staging: check the OAuth metadata at
    `/.well-known/oauth-authorization-server`, then connect an MCP client and

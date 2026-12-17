@@ -25,6 +25,12 @@ contained=$?
 set -e
 case "$contained" in
   0)
+    # head_commit moves on a push even when the deployment then fails, so a re-run must not report success.
+    deployed="$(upsun environment:info deployment_state.last_deployment_successful --environment staging --project "$UPSUN_PROJECT")"
+    if [ "$deployed" != "true" ]; then
+      echo "::error::Staging runs $staging_head, which contains $target, but its last deployment failed: redeploy staging."
+      exit 1
+    fi
     echo "::notice::Staging runs $staging_head, which contains $target: nothing to push."
     exit 0
     ;;
