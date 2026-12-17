@@ -298,9 +298,9 @@ async function requestSignature(credentials: Credentials): Promise<BlackfireSign
 }
 
 /** A URL without its query string and fragment, which can hold secrets, for an error message. */
-function withoutQuery(raw: string | undefined, base: URL): string {
+function withoutQuery(raw: string, base: URL): string {
   try {
-    const url = new URL(raw ?? '', base);
+    const url = new URL(raw, base);
     return `${url.origin}${url.pathname}`;
   } catch {
     return 'an invalid location';
@@ -317,6 +317,11 @@ function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders):
     return status;
   }
   if (status >= 300 && status < 400) {
+    if (headers.location === undefined) {
+      throw new Error(
+        `${url.origin} answered with a redirect (HTTP ${status}) without a Location header.`
+      );
+    }
     throw new Error(
       `${url.origin} answered with a redirect to ${withoutQuery(headers.location, url)}. ` +
         'Profile the final URL.'

@@ -849,6 +849,16 @@ describe('Blackfire profile Command Module', () => {
       );
     });
 
+    it('a redirect without a Location header', async () => {
+      handler = (_req, res) => {
+        res.writeHead(302);
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow(
+        `${origin()} answered with a redirect (HTTP 302) without a Location header.`
+      );
+    });
+
     it('a redirect is not followed', async () => {
       handler = (_req, res) => {
         res.writeHead(302, { Location: `http://${HOST}:${port}/login?token=app-token#top` });
