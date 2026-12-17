@@ -1,8 +1,9 @@
 # Releasing
 
 Releases are tagged `vX.Y.Z`, published as GitHub releases, and deployed to
-Upsun production by hand. Staging gets each commit of `main` that passes CI. These steps are written for a maintainer or a coding agent to
-follow.
+Upsun production by hand. Staging follows `main`: it gets the newest commit of
+`main` that passed CI, so it can skip a commit that a newer one follows.
+These steps are written for a maintainer or a coding agent to follow.
 
 ## 1. Choose the version
 
