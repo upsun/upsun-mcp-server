@@ -65,23 +65,25 @@ The server runs on an Upsun project with two environments:
   secret: the API token of a machine user with the contributor role on the
   `staging` environment type only. Staging is never paused.
 
-1. Make sure that staging runs the release: the staging commit must be the
-   release PR's merge commit or contain it. A `Deploy staging` run can be
-   cancelled or skip its push when a newer commit reaches staging first, so
-   check the staging commit, not the run. The staging commit changes on a
-   push even when the deployment then fails, so also check that the last
-   deployment succeeded:
+1. Make sure that staging runs the release, so that the staging checks test
+   the commit that goes to production. From the merge of the release PR until
+   production runs the release, merge nothing else into `main`: the
+   `Deploy staging` workflow would push it to staging. The staging commit must
+   be the release PR's merge commit, and the last staging deployment must have
+   succeeded. The staging commit changes on a push even when the deployment
+   then fails, so check both:
 
    ```bash
-   git fetch origin
-   git merge-base --is-ancestor <merge-commit> \
-     "$(upsun environment:info -p <project-id> -e staging head_commit)" \
-     && echo "staging runs the release"
+   git fetch origin --tags
+   test "$(upsun environment:info -p <project-id> -e staging head_commit)" \
+     = "$(git rev-parse 'vX.Y.Z^{commit}')" && echo "staging runs the release"
    upsun environment:info -p <project-id> -e staging \
      deployment_state.last_deployment_successful
    ```
 
-   The second command must print `true`.
+   The second command must print `true`. If staging runs a later commit of
+   `main`, stop, and release that commit as a new version from "1. Choose the
+   version".
 
 2. Smoke-test staging: check the OAuth metadata at
    `/.well-known/oauth-authorization-server`, then connect an MCP client and
