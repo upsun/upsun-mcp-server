@@ -167,7 +167,7 @@ async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL
   try {
     url = new URL(input.url);
   } catch {
-    throw new Error(`The url ${input.url} is not a valid absolute URL.`);
+    throw new Error('The url is not a valid absolute URL.');
   }
   if (!allowedScheme(url)) {
     throw new Error('The url must use https.');
@@ -297,8 +297,18 @@ async function requestSignature(credentials: Credentials): Promise<BlackfireSign
   return signature as unknown as BlackfireSignature;
 }
 
+/** A URL without its query string and fragment, which can hold secrets, for an error message. */
+function withoutQuery(raw: string | undefined, base: URL): string {
+  try {
+    const url = new URL(raw ?? '', base);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return 'an invalid location';
+  }
+}
+
 /** Reads the response headers of the profiled request, and returns its HTTP status. */
-function profiledStatus(rawUrl: string, status: number, headers: IncomingHttpHeaders): number {
+function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders): number {
   const error = headers['x-blackfire-error'];
   if (error !== undefined) {
     throw new Error(`Blackfire did not profile the request: ${error}`);
@@ -308,7 +318,8 @@ function profiledStatus(rawUrl: string, status: number, headers: IncomingHttpHea
   }
   if (status >= 300 && status < 400) {
     throw new Error(
-      `${rawUrl} answered with a redirect to ${headers.location}. Profile the final URL.`
+      `${url.origin} answered with a redirect to ${withoutQuery(headers.location, url)}. ` +
+        'Profile the final URL.'
     );
   }
   throw new Error(
@@ -475,7 +486,7 @@ async function createProfile(
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code) {
-      throw new Error(`${input.url} could not be reached: ${code}.`, { cause: error });
+      throw new Error(`${url.origin} could not be reached: ${code}.`, { cause: error });
     }
     throw error;
   }
@@ -509,8 +520,8 @@ async function createProfile(
     }
   }
 
-  const response = await sendPinned(input.url, url, target, method, headers, body, false);
-  const httpStatus = profiledStatus(input.url, response.status, response.headers);
+  const response = await sendPinned(url.origin, url, target, method, headers, body, false);
+  const httpStatus = profiledStatus(url, response.status, response.headers);
   const poll = await pollProfile(adapter, input.project_id, input.environment_name, signature.uuid);
 
   return Response.json({
@@ -573,7 +584,8 @@ export function registerBlackfireProfile(adapter: McpAdapter): void {
         method: z.string().describe('HTTP method: GET or HEAD.'),
       },
     },
-    // The url and the body can hold the caller's secrets: they stay out of the span.
+    // The url and the body can hold the caller's secrets: they stay out of the span, and the
+    // errors name only the origin of the url.
     ToolWrapper.trace(
       SAFE_TOOL,
       (input: ProfileInput) => createProfile(adapter, SAFE_TOOL, SAFE_METHODS, input),

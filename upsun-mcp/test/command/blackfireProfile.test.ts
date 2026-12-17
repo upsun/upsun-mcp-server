@@ -216,7 +216,8 @@ describe('Blackfire profile Command Module', () => {
     jest.restoreAllMocks();
   });
 
-  const url = (path = '/page?x=1'): string => `http://${HOST}:${port}${path}`;
+  const origin = (): string => `http://${HOST}:${port}`;
+  const url = (path = '/page?x=1'): string => `${origin()}${path}`;
   const call = (tool: string, args: Record<string, unknown> = {}) =>
     callbacks[tool]({ project_id: P, environment_name: ENV, url: url(), method: 'GET', ...args });
   const safe = (args: Record<string, unknown> = {}) => call('create-blackfire-profile', args);
@@ -617,7 +618,7 @@ describe('Blackfire profile Command Module', () => {
 
     it('refuses a malformed url with a clear message', async () => {
       await expect(safe({ url: 'not a url' })).rejects.toThrow(
-        'The url not a url is not a valid absolute URL.'
+        'The url is not a valid absolute URL.'
       );
     });
 
@@ -654,7 +655,16 @@ describe('Blackfire profile Command Module', () => {
       targetDeps.lookup = jest.fn(async () => {
         throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
       });
-      await expect(safe()).rejects.toThrow(`${url()} could not be reached: ENOTFOUND.`);
+      await expect(safe()).rejects.toThrow(`${origin()} could not be reached: ENOTFOUND.`);
+    });
+
+    // The query string can hold a token: the error, which goes to the trace span, leaves it out.
+    it('names only the origin of the url in an error', async () => {
+      targetDeps.lookup = jest.fn(async () => {
+        throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+      });
+      const error = await safe({ url: url('/login?token=caller-token') }).catch(e => e as Error);
+      expect(error.message).toBe(`${origin()} could not be reached: ENOTFOUND.`);
     });
 
     it('passes another DNS error on', async () => {
@@ -841,11 +851,11 @@ describe('Blackfire profile Command Module', () => {
 
     it('a redirect is not followed', async () => {
       handler = (_req, res) => {
-        res.writeHead(302, { Location: `http://${HOST}:${port}/login` });
+        res.writeHead(302, { Location: `http://${HOST}:${port}/login?token=app-token#top` });
         res.end();
       };
       await expect(safe()).rejects.toThrow(
-        `${url()} answered with a redirect to http://${HOST}:${port}/login. Profile the final URL.`
+        `${origin()} answered with a redirect to ${origin()}/login. Profile the final URL.`
       );
       expect(targetRequests).toHaveLength(1);
     });
@@ -865,7 +875,7 @@ describe('Blackfire profile Command Module', () => {
       handler = () => {
         // Never answers.
       };
-      await expect(safe()).rejects.toThrow(`${url()} did not answer in 60 s.`);
+      await expect(safe()).rejects.toThrow(`${origin()} did not answer in 60 s.`);
       expect(sdkFetch.mock.calls.some(([u]) => u.includes('/observability/'))).toBe(false);
     });
 
@@ -875,16 +885,15 @@ describe('Blackfire profile Command Module', () => {
       const closedPort = (closed.address() as AddressInfo).port;
       await new Promise(resolve => closed.close(resolve));
       routes = { [`http://${HOST}:${closedPort}/`]: {} };
-      const target = `http://${HOST}:${closedPort}/`;
-      await expect(safe({ url: target })).rejects.toThrow(
-        `${target} could not be reached: ECONNREFUSED.`
+      await expect(safe({ url: `http://${HOST}:${closedPort}/` })).rejects.toThrow(
+        `http://${HOST}:${closedPort} could not be reached: ECONNREFUSED.`
       );
     });
 
     it('a TLS error', async () => {
       routes = { [`https://${HOST}:${port}/`]: {} };
-      const target = `https://${HOST}:${port}/`;
-      await expect(safe({ url: target })).rejects.toThrow(
+      const target = `https://${HOST}:${port}`;
+      await expect(safe({ url: `${target}/` })).rejects.toThrow(
         new RegExp(`^${target.replace(/[.]/g, '\\.')} could not be reached: [A-Z_]+\\.$`)
       );
     });
