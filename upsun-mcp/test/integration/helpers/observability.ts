@@ -247,10 +247,12 @@ export function handleObservabilityRead(
     case '/observability/resources/overview':
     case '/observability/resources/summary':
     case '/observability/resources/service/app':
-      // The API requires types and aggs.
-      return params.getAll('types[]').length && params.getAll('aggs[]').length
-        ? ok({ data: [], _links: { self: link('') } })
-        : undefined;
+      for (const name of ['types', 'aggs']) {
+        if (params.getAll(`${name}[]`).length === 0) {
+          return violation(name, `Parameter "${name}" is required.`);
+        }
+      }
+      return ok({ data: [], _links: { self: link('') } });
     case '/observability/server':
       // The API requires keys.
       return params.getAll('keys[]').length ? ok({ data: [] }) : undefined;
