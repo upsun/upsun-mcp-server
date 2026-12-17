@@ -27,8 +27,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        # No ref: workflow_run checks out the head of main, so a re-run of an old CI run uses the current script.
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           # Upsun refuses a push from a shallow clone.
           fetch-depth: 0
 
