@@ -1,3 +1,4 @@
+import { connect } from 'node:net';
 import { useHarness } from './helpers/harness.js';
 import { SEED } from './helpers/mockApi.js';
 import { postInitialize } from '../shared/mcp.js';
@@ -62,6 +63,29 @@ describe('Sentry error reports', () => {
     }
   });
 
+  // SIGTERM comes right after the 500 response, while the SDK still builds the event.
+  it('sends the queued event on SIGTERM, and only error events', async () => {
+    h.api.faults.set('/.well-known/jwks.json', 500);
+    const server = await ServerProcess.start(h.api.url, { SENTRY_DSN: sink.dsn });
+    try {
+      const token = await h.api.sign(server.mcpUrl);
+      expect((await postInitialize(server.mcpUrl, `Bearer ${token}`)).status).toBe(500);
+    } finally {
+      await server.stop();
+    }
+
+    await sink.waitForEvents(1, 2000);
+    expect(sink.items.map(item => item.type)).toEqual(['event']);
+  });
+
+  it('adds no Sentry trace headers to the requests to the Upsun API', async () => {
+    await h.session.callJson('info-project', { project_id: SEED.projectId });
+
+    const headers = h.api.requests.at(-1)?.headers ?? {};
+    expect(headers['sentry-trace']).toBeUndefined();
+    expect(headers.baggage).toBeUndefined();
+  });
+
   // The SDK and express.json() reject these requests for a client fault and report them as errors.
   it('sends no event for a request that the server rejects for a client fault', async () => {
     const post = (contentType: string, body: string, headers: Record<string, string> = {}) =>
@@ -100,6 +124,35 @@ describe('Sentry error reports', () => {
       }
     );
     expect(mismatch.status).toBe(400);
+    h.api.faults.set(environmentsPath, 500);
+    await h.session.callError('list-environment', { project_id: SEED.projectId });
+
+    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
+      'list-environment',
+    ]);
+  });
+
+  // express.json() skips text/plain, so the MCP adapter reads the body itself and gets Node's "aborted" error.
+  it('sends no event when the client closes the connection during the request body', async () => {
+    const { hostname, port } = new URL(h.server.url);
+    const socket = connect(Number(port), hostname);
+    await new Promise(resolve => socket.once('connect', resolve));
+    const closed = new Promise(resolve => socket.once('close', resolve));
+    socket.write(
+      [
+        'POST /mcp HTTP/1.1',
+        `Host: ${hostname}:${port}`,
+        `Authorization: Bearer ${h.token}`,
+        'Accept: application/json, text/event-stream',
+        'Content-Type: text/plain',
+        'Content-Length: 100',
+        '',
+        '{"partial":',
+      ].join('\r\n')
+    );
+    await new Promise(resolve => setTimeout(resolve, 100));
+    socket.destroy();
+    await closed;
     h.api.faults.set(environmentsPath, 500);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 

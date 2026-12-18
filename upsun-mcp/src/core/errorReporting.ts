@@ -49,9 +49,15 @@ function httpStatus(error: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
-/** True for an unexpected server fault; false for a client error or a 4xx. */
+/** True when the client closed the connection before Node read the whole request. */
+function isClientAbort(error: unknown): boolean {
+  const { message, code } = (error ?? {}) as { message?: unknown; code?: unknown };
+  return message === 'aborted' && code === 'ECONNRESET';
+}
+
+/** True for an unexpected server fault; false for a client error, a client abort or a 4xx. */
 export function isReportable(error: unknown): boolean {
-  if (error instanceof ClientError) {
+  if (error instanceof ClientError || isClientAbort(error)) {
     return false;
   }
   if (error instanceof ResponseError) {
@@ -101,6 +107,13 @@ export function initSentry(): void {
     environment: sentryConfig.environment,
     release: sentryConfig.release,
     enableOpenTelemetrySetup: false,
+    // Errors only: no release-health sessions.
+    integrations: defaults => [
+      ...defaults.filter(({ name }) => name !== 'Http' && name !== 'ProcessSession'),
+      Sentry.httpIntegration({ sessions: false }),
+    ],
+    // With no targets, the SDK adds sentry-trace and baggage headers to every outgoing request.
+    tracePropagationTargets: [],
     dataCollection: DATA_COLLECTION,
     beforeSend: scrubEvent,
   });

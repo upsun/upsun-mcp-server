@@ -1,4 +1,10 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
@@ -36,6 +42,7 @@ export interface ApiRequest {
   /** The query string, with its leading "?". */
   query: string;
   authorization?: string;
+  headers: IncomingHttpHeaders;
   /** The parsed JSON body, if any. */
   body?: unknown;
 }
@@ -279,6 +286,7 @@ export class MockApi {
       path,
       query: new URL(req.url ?? '/', this.url).search,
       authorization: req.headers.authorization,
+      headers: req.headers,
       body: !raw
         ? undefined
         : req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')

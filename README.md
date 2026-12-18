@@ -951,8 +951,11 @@ LOG_LEVEL=DEBUG  # DEBUG, INFO, WARN, ERROR, NONE
 
 The server sends unexpected errors to Sentry when `SENTRY_DSN` is set. Without it, Sentry stays off.
 
-- Sentry gets errors only: no traces, logs or profiles. OpenTelemetry keeps the traces.
-- An input error that the caller can fix (`ClientError`) and an Upsun API 4xx do not go to Sentry.
+- Sentry gets errors only: no traces, logs, profiles or release-health sessions. OpenTelemetry keeps the traces.
+- Outgoing requests get no `sentry-trace` or `baggage` header.
+- An input error that the caller can fix (`ClientError`), an Upsun API 4xx and a client that closes the connection
+  during its request do not go to Sentry.
+- On SIGTERM or SIGINT, the server sends the queued Sentry events (2 s limit) before it exits.
 - Sentry gets no tool arguments, request or response bodies, Upsun API error bodies, cookies, user data or tokens.
 - The Sentry environment is `SENTRY_ENVIRONMENT`, else Upsun's `PLATFORM_ENVIRONMENT_TYPE`, else `development`.
 - Sentry hooks Express as it loads, so `src/index.ts` and `src/instrument.ts` must not import Express or the gateway.

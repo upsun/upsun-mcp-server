@@ -35,6 +35,18 @@ describe('isReportable', () => {
     expect(isReportable(new FetchError(new Error('ECONNRESET')))).toBe(true);
   });
 
+  // Node raises this when the client closes the socket during the request body.
+  it('does not report a client abort', () => {
+    expect(isReportable(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }))).toBe(false);
+  });
+
+  // An outgoing request to the API that loses its socket is a server-side fault.
+  it('reports a socket hang-up on an outgoing request', () => {
+    expect(isReportable(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))).toBe(
+      true
+    );
+  });
+
   // express.json() and other http-errors middleware set status and statusCode.
   it('does not report an Express error with a 4xx status', () => {
     const error = Object.assign(new Error('Unexpected token'), { status: 400, statusCode: 400 });
@@ -154,6 +166,8 @@ describe('initSentry', () => {
       expect(options?.release).toBe(sentryConfig.release);
       // No sample rate: Sentry does no tracing.
       expect(options?.tracesSampleRate).toBeUndefined();
+      expect(options?.tracePropagationTargets).toEqual([]);
+      expect(Sentry.getClient()?.getIntegrationByName('ProcessSession')).toBeUndefined();
     } finally {
       await closeSentry(100);
     }
