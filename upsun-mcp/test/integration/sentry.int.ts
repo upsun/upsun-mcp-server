@@ -28,6 +28,29 @@ describe('Sentry error reports', () => {
     expect(sink.envelopes.join('\n')).not.toContain(h.token);
   });
 
+  // The SDK and express.json() reject these requests for a client fault and report them as errors.
+  it('sends no event for a request that the server rejects for a client fault', async () => {
+    const post = (contentType: string, body: string) =>
+      fetch(h.server.mcpUrl, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${h.token}`,
+          'content-type': contentType,
+          accept: 'application/json, text/event-stream',
+        },
+        body,
+      });
+    expect((await post('application/json', '{not json')).status).toBe(400);
+    expect((await post('text/plain', '{}')).status).toBeGreaterThanOrEqual(400);
+    h.api.faults.set(environmentsPath, 500);
+    await h.session.callError('list-environment', { project_id: SEED.projectId });
+
+    await sink.waitForEvents(1);
+    // Wait for a late event of the rejected requests.
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(sink.events.map(event => event.tags?.tool)).toEqual(['list-environment']);
+  });
+
   // The 404 call comes first: if it sent an event, the sink would get it before the 500 event.
   it('sends no event for an upstream 404', async () => {
     h.api.faults.set(projectPath, 404);

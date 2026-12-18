@@ -37,15 +37,26 @@ const DATA_COLLECTION = {
   frameContextLines: 5,
 } satisfies ExhaustiveDataCollection;
 
-/** True for an unexpected server fault; false for a client error or an upstream 4xx. */
+/** The status of an HTTP error, as Express middleware (`http-errors`) sets it. */
+function httpStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  const value = status ?? statusCode;
+  return typeof value === 'number' ? value : undefined;
+}
+
+/** True for an unexpected server fault; false for a client error or a 4xx. */
 export function isReportable(error: unknown): boolean {
   if (error instanceof ClientError) {
     return false;
   }
-  if (error instanceof ResponseError && error.response.status < 500) {
-    return false;
+  if (error instanceof ResponseError) {
+    return error.response.status >= 500;
   }
-  return true;
+  const status = httpStatus(error);
+  return status === undefined || status >= 500;
 }
 
 function filterJwt(text: string | undefined): string | undefined {

@@ -120,6 +120,34 @@ describe('GatewayServer', () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
       exitSpy.mockRestore();
     });
+
+    // A second crash during the Sentry flush must not start another exit.
+    it('should close the server and exit once on repeated crashes', async () => {
+      const exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      const server = { close: jest.fn() };
+      gatewayServer.app.listen = jest.fn().mockReturnValue(server) as any;
+      gatewayServer.listen();
+
+      const [onException] = process
+        .listeners('uncaughtException')
+        .filter(l => !listenersBefore.uncaughtException.includes(l as any)) as ((
+        ...args: any[]
+      ) => Promise<void>)[];
+      const [onRejection] = process
+        .listeners('unhandledRejection')
+        .filter(l => !listenersBefore.unhandledRejection.includes(l as any)) as ((
+        ...args: any[]
+      ) => Promise<void>)[];
+      await Promise.all([
+        onException(new Error('first')),
+        onRejection(new Error('second'), Promise.resolve()),
+      ]);
+
+      expect(server.close).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      exitSpy.mockRestore();
+    });
   });
 
   describe('error handling', () => {

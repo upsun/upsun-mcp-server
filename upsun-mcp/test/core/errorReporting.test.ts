@@ -35,6 +35,16 @@ describe('isReportable', () => {
     expect(isReportable(new FetchError(new Error('ECONNRESET')))).toBe(true);
   });
 
+  // express.json() and other http-errors middleware set status and statusCode.
+  it('does not report an Express error with a 4xx status', () => {
+    const error = Object.assign(new Error('Unexpected token'), { status: 400, statusCode: 400 });
+    expect(isReportable(error)).toBe(false);
+  });
+
+  it('reports an Express error with a 5xx status', () => {
+    expect(isReportable(Object.assign(new Error('boom'), { statusCode: 503 }))).toBe(true);
+  });
+
   it('reports a plain Error', () => {
     expect(isReportable(new Error('Unexpected log query response'))).toBe(true);
   });

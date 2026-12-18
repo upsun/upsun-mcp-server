@@ -36,14 +36,22 @@ export class HttpTransport {
     // JSON responses settle only after the tool completes, so an upstream 401
     // recorded by the tool can still replace them. Legacy requests are served
     // by serveLegacy(), as the SDK's own legacy leg always streams.
-    this.handler = createMcpHandler(ctx => this.createServer(ctx), {
-      legacy: 'reject',
-      responseMode: 'json',
-      onerror: error => {
-        httpLog.error('MCP handler error:', error);
-        reportError(error, { component: 'mcp-handler' });
+    this.handler = createMcpHandler(
+      ctx => {
+        try {
+          return this.createServer(ctx);
+        } catch (error) {
+          reportError(error, { component: 'mcp-handler' });
+          throw error;
+        }
       },
-    });
+      {
+        legacy: 'reject',
+        responseMode: 'json',
+        // Not sent to Sentry: the SDK also reports here the requests that it rejects for a client fault.
+        onerror: error => httpLog.error('MCP handler error:', error),
+      }
+    );
     this.nodeHandler = toNodeHandler(
       {
         fetch: async (request, options) => {
@@ -61,6 +69,7 @@ export class HttpTransport {
         },
       },
       {
+        // The adapter answers 500 for each error that it reports here.
         onerror: error => {
           httpLog.error('MCP request failed:', error);
           reportError(error, { component: 'mcp-handler' });
