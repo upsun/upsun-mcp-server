@@ -354,7 +354,8 @@ function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders):
     );
   }
   if (status >= 300 && status < 400) {
-    if (headers.location === undefined) {
+    // An empty location resolves to the url itself: it is no location.
+    if (!headers.location) {
       throw new Error(
         `${url.origin} answered with a redirect (HTTP ${status}) without a Location header.`
       );

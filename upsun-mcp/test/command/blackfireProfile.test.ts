@@ -974,15 +974,19 @@ describe('Blackfire profile Command Module', () => {
       );
     });
 
-    it('a redirect without a Location header', async () => {
-      handler = (_req, res) => {
-        res.writeHead(302);
-        res.end();
-      };
-      await expect(safe()).rejects.toThrow(
-        `${origin()} answered with a redirect (HTTP 302) without a Location header.`
-      );
-    });
+    // An empty location would resolve to the url itself and name its path.
+    it.each([[undefined], [''], ['   ']])(
+      'a redirect with the Location header %j',
+      async location => {
+        handler = (_req, res) => {
+          res.writeHead(302, location === undefined ? {} : { Location: location });
+          res.end();
+        };
+        await expect(safe({ url: url('/reset/secret-path') })).rejects.toThrow(
+          new Error(`${origin()} answered with a redirect (HTTP 302) without a Location header.`)
+        );
+      }
+    );
 
     it('a redirect is not followed', async () => {
       handler = (_req, res) => {
