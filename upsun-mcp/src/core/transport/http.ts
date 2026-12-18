@@ -132,9 +132,21 @@ export class HttpTransport {
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
+    // The transport passes client faults here too: only the errors of a 5xx response are server faults.
+    const errors: Error[] = [];
+    server.server.onerror = (error): void => {
+      errors.push(error);
+    };
     await server.connect(transport);
     try {
-      return await transport.handleRequest(request, options);
+      const response = await transport.handleRequest(request, options);
+      if (response.status >= 500) {
+        for (const error of errors) {
+          httpLog.error('MCP legacy transport error:', error);
+          reportError(error, { component: 'mcp-handler' });
+        }
+      }
+      return response;
     } finally {
       // A cleanup failure must not replace the request's outcome.
       await server.close().catch(error => httpLog.error('Error closing legacy server:', error));

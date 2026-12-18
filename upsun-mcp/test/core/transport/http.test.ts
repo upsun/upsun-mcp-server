@@ -349,6 +349,15 @@ class FaultyAdapter extends StubAdapter {
   });
 }
 
+class ScopeFaultAdapter extends StubAdapter {
+  constructor(mode: WritableMode) {
+    super(mode);
+    (this.server as any).resolveScopeChallenge = () => {
+      throw new Error('scope fault');
+    };
+  }
+}
+
 describe('HttpTransport Sentry reports', () => {
   const events: ErrorEvent[] = [];
   let gateway: GatewayServer<any>;
@@ -390,6 +399,26 @@ describe('HttpTransport Sentry reports', () => {
     expect(res.status).toBe(500);
     await Sentry.flush(1000);
     expect(events.map(event => event.tags?.component)).toEqual(['mcp-handler']);
+  });
+
+  // The legacy transport answers 500 itself and passes the fault to server.onerror.
+  it('reports a transport fault on a legacy request', async () => {
+    gateway = new GatewayServer(ScopeFaultAdapter as any, undefined, auth.verifier());
+    const res = await post({}, initialize);
+
+    expect(res.status).toBe(500);
+    await Sentry.flush(1000);
+    expect(events.map(event => event.exception?.values?.at(-1)?.value)).toEqual(['scope fault']);
+  });
+
+  // The legacy transport passes this client fault to server.onerror too, with a 406 response.
+  it('reports no event for a client fault on a legacy request', async () => {
+    gateway = new GatewayServer(StubAdapter as any, undefined, auth.verifier());
+    const res = await post({ accept: 'application/json' }, initialize);
+
+    expect(res.status).toBe(406);
+    await Sentry.flush(1000);
+    expect(events).toEqual([]);
   });
 
   // The legacy path throws out of the fetch handler, to the toNodeHandler onerror.

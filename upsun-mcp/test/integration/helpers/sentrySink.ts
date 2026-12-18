@@ -6,6 +6,7 @@ export interface SentryEvent {
   environment?: string;
   release?: string;
   tags?: Record<string, string>;
+  breadcrumbs?: unknown[];
   exception?: { values?: { type?: string; value?: string }[] };
 }
 
