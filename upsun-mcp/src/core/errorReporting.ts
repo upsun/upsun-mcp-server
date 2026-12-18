@@ -55,16 +55,16 @@ function isClientAbort(error: unknown): boolean {
   return message === 'aborted' && code === 'ECONNRESET';
 }
 
-// The Upsun SDK throws these with no status when Auth refuses an API key, mostly a wrong or revoked key.
+// The Upsun SDK throws this with no status when Auth refuses an API key, mostly a wrong or revoked key.
 // An Auth 5xx gives the same error, so it does not go to Sentry either.
-const API_KEY_REJECTIONS = new Set(['Token exchange failed', 'Token refresh failed']);
+const API_KEY_REJECTION = 'Token exchange failed';
 
 /** True for an unexpected server fault; false for a client error, a client abort or a 4xx. */
 export function isReportable(error: unknown): boolean {
   if (error instanceof ClientError || isClientAbort(error)) {
     return false;
   }
-  if (error instanceof Error && API_KEY_REJECTIONS.has(error.message)) {
+  if (error instanceof Error && error.message === API_KEY_REJECTION) {
     return false;
   }
   if (error instanceof ResponseError) {
