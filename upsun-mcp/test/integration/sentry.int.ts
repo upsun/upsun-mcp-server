@@ -30,18 +30,42 @@ describe('Sentry error reports', () => {
 
   // The SDK and express.json() reject these requests for a client fault and report them as errors.
   it('sends no event for a request that the server rejects for a client fault', async () => {
-    const post = (contentType: string, body: string) =>
+    const post = (contentType: string, body: string, headers: Record<string, string> = {}) =>
       fetch(h.server.mcpUrl, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${h.token}`,
           'content-type': contentType,
           accept: 'application/json, text/event-stream',
+          ...headers,
         },
         body,
       });
     expect((await post('application/json', '{not json')).status).toBe(400);
     expect((await post('text/plain', '{}')).status).toBeGreaterThanOrEqual(400);
+    // The SDK reports this one as a plain error: "Rejected inbound request (name-header-mismatch) ...".
+    const mismatch = await post(
+      'application/json',
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'info-project',
+          arguments: { project_id: SEED.projectId },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+      {
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': 'list-project',
+      }
+    );
+    expect(mismatch.status).toBe(400);
     h.api.faults.set(environmentsPath, 500);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 
