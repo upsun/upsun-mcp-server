@@ -2,6 +2,7 @@ import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerEnvironment } from '../../src/command/environment.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
+import { REDACTED } from '../../src/core/redact.js';
 
 // Mock the logger module
 const mockLogger = {
@@ -127,6 +128,12 @@ const mockDeployment = {
 // ...existing code...
 
 // ...existing code...
+
+// As the API sends it: environment passwords in clear text, route passwords as crypt hashes.
+const withBasicAuth = <T extends object>(value: T): T & { httpAccess: object } => ({
+  ...value,
+  httpAccess: { isEnabled: true, addresses: [], basicAuth: { alice: 'alice-clear-pw' } },
+});
 
 describe('Environment Command Module', () => {
   let toolCallbacks: Record<string, any> = {};
@@ -312,6 +319,24 @@ describe('Environment Command Module', () => {
       });
     });
 
+    it.each([false, true])(
+      'should redact the basic auth passwords and keep the user names (full: %s)',
+      async full => {
+        mockClient.environments.info.mockResolvedValue(withBasicAuth(mockEnvironment));
+
+        const result = await toolCallbacks['info-environment']({
+          project_id: 'test-project-13',
+          environment_name: 'main',
+          full,
+        });
+
+        expect(result.content[0].text).not.toContain('alice-clear-pw');
+        expect(JSON.parse(result.content[0].text).httpAccess.basicAuth).toEqual({
+          alice: REDACTED,
+        });
+      }
+    );
+
     it('should handle environment info errors', async () => {
       const callback = toolCallbacks['info-environment'];
       const errorMessage = 'Environment not found';
@@ -350,6 +375,25 @@ describe('Environment Command Module', () => {
         ],
       });
     });
+
+    it.each([false, true])(
+      'should redact the basic auth passwords of each environment (full: %s)',
+      async full => {
+        mockClient.environments.list.mockResolvedValue([
+          { ...mockEnvironment, http_access: { basic_auth: { alice: 'alice-clear-pw' } } },
+        ]);
+
+        const result = await toolCallbacks['list-environment']({
+          project_id: 'test-project-13',
+          full,
+        });
+
+        expect(result.content[0].text).not.toContain('alice-clear-pw');
+        expect(JSON.parse(result.content[0].text)[0].http_access.basic_auth).toEqual({
+          alice: REDACTED,
+        });
+      }
+    );
 
     it('should handle empty environment list', async () => {
       const callback = toolCallbacks['list-environment'];
@@ -644,6 +688,36 @@ describe('Environment Command Module', () => {
       expect(reply.services.postgresql.endpoints.postgresql.password).toBe('db-password');
       expect(reply.webapps.app.variables).toEqual(mockDeployment.webapps.app.variables);
     });
+
+    it.each([false, true])(
+      'should redact the basic auth passwords of the deployment and its routes (full: %s)',
+      async full => {
+        mockClient.environments.getDeployment.mockResolvedValue({
+          ...withBasicAuth(mockDeployment),
+          routes: {
+            'https://example.com/': {
+              type: 'upstream',
+              httpAccess: { basicAuth: { alice: '$6$salt$alice-route-hash' } },
+            },
+          },
+        });
+
+        const result = await toolCallbacks['get-environment-deployment']({
+          project_id: 'test-project',
+          environment_name: 'main',
+          full,
+        });
+        const reply = JSON.parse(result.content[0].text);
+
+        expect(result.content[0].text).not.toMatch(/alice-clear-pw|alice-route-hash/);
+        expect(reply.routes['https://example.com/'].httpAccess.basicAuth).toEqual({
+          alice: REDACTED,
+        });
+        if (full) {
+          expect(reply.httpAccess.basicAuth).toEqual({ alice: REDACTED });
+        }
+      }
+    );
 
     it("should request the 'current' deployment", async () => {
       const callback = toolCallbacks['get-environment-deployment'];

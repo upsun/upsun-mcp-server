@@ -11,6 +11,7 @@ import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
 import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
+import { REDACTED, redactBasicAuth } from '../core/redact.js';
 import { deployedRoutes } from './route.js';
 
 // Create logger for environment operations
@@ -18,6 +19,8 @@ const log = createLogger('MCP:Tool:environment-commands');
 
 /** Top-level keys of a deployment kept in the default (non-full) reply. */
 const DEPLOYMENT_KEYS = ['webapps', 'workers', 'tasks', 'services', 'routes', 'restrictRobots'];
+
+const BASIC_AUTH_NOTE = `Basic auth passwords show as "${REDACTED}"; the user names stay.`;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -158,7 +161,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
     'info-environment',
     {
       annotations: { readOnlyHint: true },
-      description: 'Get information of environment on upsun project',
+      description: 'Get information of environment on upsun project. ' + BASIC_AUTH_NOTE,
       inputSchema: {
         project_id: Schema.projectId(),
         environment_name: Schema.environmentName(),
@@ -169,7 +172,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
       log.debug(`Get Info of Environment ${environment_name} in Project ${project_id}`);
       const result = await adapter.client.environments.info(project_id, environment_name);
 
-      return Response.json(full ? result : lean(result));
+      return Response.json(redactBasicAuth(full ? result : lean(result)));
     })
   );
 
@@ -186,7 +189,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
     'list-environment',
     {
       annotations: { readOnlyHint: true },
-      description: 'List all environments of upsun project',
+      description: 'List all environments of upsun project. ' + BASIC_AUTH_NOTE,
       inputSchema: {
         project_id: Schema.projectId(),
         full: Schema.full(),
@@ -196,7 +199,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
       log.debug(`List Environments in Project ${project_id}`);
       const result = await adapter.client.environments.list(project_id);
 
-      return Response.json(full ? result : lean(result));
+      return Response.json(redactBasicAuth(full ? result : lean(result)));
     })
   );
 
@@ -360,7 +363,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
    * Returns the apps (webapps), workers, tasks, services and routes, so an agent
    * can find which app, worker or service an error comes from. By default the
    * reply holds only those keys plus `restrictRobots`, without secret fields;
-   * `full: true` returns the raw SDK result.
+   * `full: true` returns the raw SDK result. Both redact the basic auth passwords.
    *
    * @param project_id - The project ID containing the environment
    * @param environment_name - The name of the environment (not its machine name)
@@ -371,7 +374,8 @@ export function registerEnvironment(adapter: McpAdapter): void {
       annotations: { readOnlyHint: true },
       description:
         'Get the current deployment of an environment on upsun project (apps, workers, tasks, services, routes). ' +
-        'Use the environment name (e.g. "main"), not its machine name.',
+        'Use the environment name (e.g. "main"), not its machine name. ' +
+        BASIC_AUTH_NOTE,
       inputSchema: {
         project_id: Schema.projectId(),
         environment_name: Schema.environmentName(),
@@ -390,7 +394,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
           'current'
         );
 
-        return Response.json(full ? result : sixKeyReply(result));
+        return Response.json(redactBasicAuth(full ? result : sixKeyReply(result)));
       }
     )
   );

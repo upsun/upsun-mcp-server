@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
 import { handleLogs, handleObservabilityRead } from './observability.js';
+import { FIXTURE_BASIC_AUTH } from '../../shared/readTools.js';
 
 /**
  * Seed data, shaped like real API responses. IDs have their real formats and lengths, so that
@@ -470,6 +471,15 @@ function project(): object {
   };
 }
 
+// As the API sends it: the password in clear text on the environment and the deployment.
+const httpAccess = (password: string): object => ({
+  is_enabled: true,
+  addresses: [],
+  basic_auth: { [FIXTURE_BASIC_AUTH.user]: password },
+});
+// The deployed routes hold a SHA-512 crypt hash of the password.
+const ROUTE_HTTP_ACCESS = httpAccess('$6$mcpe2esalt$cryptHashOfThePassword');
+
 function environment(): object {
   return {
     id: SEED.environmentName,
@@ -484,6 +494,7 @@ function environment(): object {
     has_code: true,
     resources_overrides: {},
     head_commit: '0123456789abcdef0123456789abcdef01234567',
+    http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     created_at: API_TIME,
     updated_at: API_TIME,
   };
@@ -497,6 +508,7 @@ function deployment(): object {
     deployment_target: 'local',
     enable_smtp: true,
     restrict_robots: true,
+    http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     variables: [],
     access: [],
     tasks: {},
@@ -518,6 +530,7 @@ function deployment(): object {
         original_url: 'https://{default}/',
         cache: { enabled: true, default_ttl: 0, cookies: ['*'], headers: ['Accept'] },
         ssi: { enabled: false },
+        http_access: ROUTE_HTTP_ACCESS,
       },
       [SEED.primaryRoute.replace('https://', 'https://www.')]: {
         primary: false,
@@ -529,6 +542,7 @@ function deployment(): object {
         to: SEED.primaryRoute,
         original_url: 'https://www.{default}/',
         redirects: { expires: '-1s', paths: {} },
+        http_access: ROUTE_HTTP_ACCESS,
       },
     },
     created_at: API_TIME,

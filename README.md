@@ -899,8 +899,16 @@ machine; the access token comes from the Upsun CLI and is never printed.
 | `production` | `https://mcp.upsun.com` | `upsun auth:token` | [Upsun CLI](https://github.com/upsun/cli#install) |
 
 The suite reads a fixture project: a deployed environment of an organization, with a primary route, at least one
-complete push activity and one backup. The cases that need these values fail when the suite cannot read them. Some
-values are optional: certificates, domains, and the Observability values (a service, a transaction, a profile, and a
+complete push activity, one backup, and the basic auth that `npm run test:e2e:setup` sets. The cases that need these
+values fail when the suite cannot read them. The basic auth cases check that no tool sends its password. To add the
+basic auth to a fixture made before the script set it:
+
+```bash
+upsun environment:http-access --project <project-id> --environment main \
+  --auth mcp-e2e:mcp-e2e-redaction-check --enabled 1
+```
+
+Some values are optional: certificates, domains, and the Observability values (a service, a transaction, a profile, and a
 continuous profiling app). When the project has none (an empty list), the suite skips the cases that need it and
 gives the reason. When the tool that gives a value fails or returns a malformed result, the cases that need the value
 fail, optional or not. A skipped case did not check its tool: read the list of skipped cases after each run. The fixture that

@@ -76,6 +76,21 @@ const conprof = (f: Fixture): Record<string, unknown> => ({
 const json = (text: string): unknown => JSON.parse(text);
 
 /**
+ * The basic auth of the fixture environment: the mock sends it, and `npm run test:e2e:setup` sets it.
+ * The API returns the password in clear text; no tool may send it to the agent.
+ */
+export const FIXTURE_BASIC_AUTH = { user: 'mcp-e2e', password: 'mcp-e2e-redaction-check' };
+const hidesBasicAuth = (text: string): void => {
+  expect(text).not.toContain(FIXTURE_BASIC_AUTH.password);
+  // The deployed routes hold the password as a crypt hash.
+  expect(text).not.toMatch(/"\$[0-9a-z]+\$/);
+};
+const redactsBasicAuth = (text: string): void => {
+  hidesBasicAuth(text);
+  expect(text).toContain(`"${FIXTURE_BASIC_AUTH.user}": "[redacted]"`);
+};
+
+/**
  * One row per call of a read tool. Add a row when a tool is added or a bug is fixed;
  * the coverage test fails while a read tool has no row.
  */
@@ -93,15 +108,33 @@ const CASES: ToolCase[] = [
   },
   { tool: 'info-project', args: f => ({ project_id: f.projectId }) },
 
-  { tool: 'list-environment', args: f => ({ project_id: f.projectId }) },
-  { tool: 'info-environment', args: env },
+  { tool: 'list-environment', args: f => ({ project_id: f.projectId }), check: redactsBasicAuth },
+  {
+    name: 'list-environment with full',
+    tool: 'list-environment',
+    args: f => ({ project_id: f.projectId, full: true }),
+    check: redactsBasicAuth,
+  },
+  { tool: 'info-environment', args: env, check: redactsBasicAuth },
+  {
+    name: 'info-environment with full',
+    tool: 'info-environment',
+    args: f => ({ ...env(f), full: true }),
+    check: redactsBasicAuth,
+  },
   {
     tool: 'get-environment-urls',
     args: env,
     needs: 'primaryRoute',
     check: (text, f) => expect(text).toContain(f.primaryRoute),
   },
-  { tool: 'get-environment-deployment', args: env },
+  { tool: 'get-environment-deployment', args: env, check: hidesBasicAuth },
+  {
+    name: 'get-environment-deployment with full',
+    tool: 'get-environment-deployment',
+    args: f => ({ ...env(f), full: true }),
+    check: redactsBasicAuth,
+  },
 
   {
     tool: 'list-route',
