@@ -2,6 +2,7 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { GatewayServer } from '../../src/core/gateway';
 import { McpAdapter } from '../../src/core/adapter';
+import * as Sentry from '@sentry/node';
 
 // Mock Express application
 jest.mock('express');
@@ -119,6 +120,40 @@ describe('GatewayServer', () => {
 
       expect(exitSpy).toHaveBeenCalledWith(1);
       exitSpy.mockRestore();
+    });
+
+    // Sentry's own crash handler only queues the event: the exit must wait until it is sent.
+    it('should send the queued Sentry event before it exits', async () => {
+      const order: string[] = [];
+      Sentry.init({
+        dsn: 'https://public@o1.ingest.sentry.io/1',
+        defaultIntegrations: false,
+        transport: options =>
+          Sentry.createTransport(options, async () => {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            order.push('sent');
+            return {};
+          }),
+      });
+      const exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {
+        order.push('exit');
+        return undefined as never;
+      });
+      try {
+        gatewayServer.app.listen = jest.fn().mockReturnValue({ close: jest.fn() }) as any;
+        gatewayServer.listen();
+        const [onException] = process
+          .listeners('uncaughtException')
+          .filter(l => !listenersBefore.uncaughtException.includes(l as any));
+
+        Sentry.captureException(new Error('boom'));
+        await (onException as (...args: any[]) => Promise<void>)(new Error('boom'));
+
+        expect(order).toEqual(['sent', 'exit']);
+      } finally {
+        exitSpy.mockRestore();
+        await Sentry.close(100);
+      }
     });
 
     // A second crash during the Sentry flush must not start another exit.

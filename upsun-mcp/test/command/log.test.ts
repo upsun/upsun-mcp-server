@@ -3,6 +3,7 @@ import { Configuration } from 'upsun-sdk-node';
 import { z } from 'zod';
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerLog } from '../../src/command/log.js';
+import { ClientError } from '../../src/core/errorReporting.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 jest.mock('../../src/core/logger', () => ({
@@ -218,15 +219,16 @@ describe('Log Command Module', () => {
 
     // Without a mode the API excludes the listed values, the opposite of what the caller usually means.
     it('rejects a filter list sent without its mode and calls no API', async () => {
-      await expect(
-        toolCallbacks['get-environment-log-overview']({
-          project_id: 'abcdefghijklm',
-          environment_name: 'main',
-          from: 1,
-          to: 2,
-          log_kinds: ['deployment'],
-        })
-      ).rejects.toThrow('log_kinds_mode is required with log_kinds');
+      const call = toolCallbacks['get-environment-log-overview']({
+        project_id: 'abcdefghijklm',
+        environment_name: 'main',
+        from: 1,
+        to: 2,
+        log_kinds: ['deployment'],
+      });
+      // A ClientError is the caller's fault: Sentry does not get it.
+      await expect(call).rejects.toThrow(ClientError);
+      await expect(call).rejects.toThrow('log_kinds_mode is required with log_kinds');
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
