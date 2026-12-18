@@ -1,5 +1,7 @@
 import { useHarness } from './helpers/harness.js';
 import { SEED } from './helpers/mockApi.js';
+import { postInitialize } from '../shared/mcp.js';
+import { ServerProcess } from './helpers/server.js';
 import { SentrySink } from './helpers/sentrySink.js';
 
 const sink = new SentrySink();
@@ -25,7 +27,33 @@ describe('Sentry error reports', () => {
     const [event] = await sink.waitForEvents(1);
     expect(event.tags).toMatchObject({ tool: 'info-project' });
     expect(event.environment).toBe('development');
+    expect(event.exception?.values?.at(-1)?.value).toBe('HTTP 500 Internal Server Error');
+    // The token and the API response body stay on the server.
     expect(sink.envelopes.join('\n')).not.toContain(h.token);
+    expect(sink.envelopes.join('\n')).not.toContain('Mock fault');
+  });
+
+  it('sends one event for an upstream 500 in a tool with metrics', async () => {
+    h.api.faults.set(`/organizations/${SEED.organizationId}/projects`, 500);
+    await h.session.callError('list-project', { organization_id: SEED.organizationId });
+
+    const [event] = await sink.waitForEvents(1);
+    expect(event.tags).toMatchObject({ tool: 'list-project' });
+  });
+
+  // A fresh server, so that its first JWKS fetch meets the fault.
+  it('sends one event when the JWKS cannot be fetched', async () => {
+    h.api.faults.set('/.well-known/jwks.json', 500);
+    const server = await ServerProcess.start(h.api.url, { SENTRY_DSN: sink.dsn });
+    try {
+      const token = await h.api.sign(server.mcpUrl);
+      expect((await postInitialize(server.mcpUrl, `Bearer ${token}`)).status).toBe(500);
+
+      const [event] = await sink.waitForEvents(1);
+      expect(event.tags).toMatchObject({ component: 'auth' });
+    } finally {
+      await server.stop();
+    }
   });
 
   // The SDK and express.json() reject these requests for a client fault and report them as errors.

@@ -17,6 +17,8 @@ export class ClientError extends Error {
 
 const SECRET_HEADERS = new Set(['authorization', 'upsun-api-token', 'cookie']);
 const JWT_PATTERN = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+// The Upsun SDK appends the response body to a ResponseError message: `HTTP 500 Internal Server Error – <body>`.
+const RESPONSE_BODY_PATTERN = /^(HTTP \d{3} [^–\n]*?) – [\s\S]*$/;
 
 // Tool arguments and API bodies hold customer data: collect none of it.
 const DATA_COLLECTION = {
@@ -63,7 +65,7 @@ function filterJwt(text: string | undefined): string | undefined {
   return text?.replace(JWT_PATTERN, '[Filtered]');
 }
 
-/** Drops the event of an error that is not reportable, and removes secrets and personal data. */
+/** Drops the event of an error that is not reportable, and removes secrets, personal data and API bodies. */
 export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | null {
   if (!isReportable(hint.originalException)) {
     return null;
@@ -83,7 +85,7 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
   }
   event.message = filterJwt(event.message);
   for (const exception of event.exception?.values ?? []) {
-    exception.value = filterJwt(exception.value);
+    exception.value = filterJwt(exception.value?.replace(RESPONSE_BODY_PATTERN, '$1'));
   }
   return event;
 }

@@ -97,6 +97,23 @@ describe('scrubEvent', () => {
     expect(scrubbed?.exception?.values?.[0].value).toBe('cannot verify [Filtered]');
   });
 
+  it('removes the API response body from an upstream error message', () => {
+    const scrubbed = scrubEvent(
+      event({
+        exception: {
+          values: [
+            {
+              type: 'ResponseError',
+              value: 'HTTP 500 Internal Server Error – {"title":"oops","detail":"project data"}',
+            },
+          ],
+        },
+      }),
+      { originalException: upstreamError(500) }
+    );
+    expect(scrubbed?.exception?.values?.[0].value).toBe('HTTP 500 Internal Server Error');
+  });
+
   it('drops the event of an error that is not reportable', () => {
     expect(scrubEvent(event(), { originalException: upstreamError(403) })).toBeNull();
   });
