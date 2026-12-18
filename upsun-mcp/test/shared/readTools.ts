@@ -170,7 +170,14 @@ const CASES: ToolCase[] = [
     name: 'list-activity of the basic auth change',
     tool: 'list-activity',
     args: f => ({ ...env(f), type: ['environment.update.http_access'], full: true }),
-    check: hidesBasicAuth,
+    check: text => {
+      const activities = json(text) as { type: string }[];
+      expect(activities.length).toBeGreaterThan(0);
+      expect(activities.map(a => a.type)).toEqual(
+        activities.map(() => 'environment.update.http_access')
+      );
+      hidesBasicAuth(text);
+    },
   },
   {
     name: 'list-activity of one environment with a type filter and a count',

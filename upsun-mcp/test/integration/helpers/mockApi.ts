@@ -50,7 +50,7 @@ class Reply {
 }
 
 /** Returns the response body (200), a Reply, or a falsy value (404). */
-type Handler = (match: RegExpMatchArray) => unknown;
+type Handler = (match: RegExpMatchArray, query: URLSearchParams) => unknown;
 
 // The project API's generic views: actions and updates answer 200 "OK", creations 201
 // "created", deletions 200 "deleted", with the activities they start.
@@ -130,8 +130,8 @@ export class MockApi {
       ['GET', new RegExp(`^${p}/environments$`), () => [environment()]],
       ['GET', new RegExp(`^${e}$`), () => environment()],
       ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment()],
-      ['GET', new RegExp(`^${p}/activities$`), () => [activity()]],
-      ['GET', new RegExp(`^${e}/activities$`), () => [activity()]],
+      ['GET', new RegExp(`^${p}/activities$`), (_m, query) => activityList(query)],
+      ['GET', new RegExp(`^${e}/activities$`), (_m, query) => activityList(query)],
       ['GET', new RegExp(`^${p}/activities/([^/]+)$`), m => m[2] === SEED.activityId && activity()],
       ['GET', new RegExp(`^${e}/backups$`), () => [backup()]],
       ['GET', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && backup()],
@@ -346,7 +346,7 @@ export class MockApi {
     for (const [routeMethod, pattern, handler] of this.routes()) {
       const match = path.match(pattern);
       if (method === routeMethod && match) {
-        const body = handler(match);
+        const body = handler(match, new URL(req.url ?? '/', this.url).searchParams);
         if (!body) {
           return notFound(res);
         }
@@ -574,6 +574,28 @@ function activity(): object {
     started_at: API_TIME,
     completed_at: API_TIME,
   };
+}
+
+// As the API sends it: the payload environment has no http_access, and deployment is an ID.
+function httpAccessActivity(): object {
+  return {
+    ...activity(),
+    id: 'hk7xq2n4mfp6b',
+    type: 'environment.update.http_access',
+    description:
+      '<user>Mock User</user> updated the HTTP access of <environment>Main</environment>',
+    text: 'Mock User updated the HTTP access of Main',
+    payload: {
+      environment: { id: SEED.environmentName, name: SEED.environmentName, status: 'active' },
+      deployment: '8872fb50e47e4e840de15dd20fbb0c6185eca937',
+    },
+  };
+}
+
+function activityList(query: URLSearchParams): object[] {
+  const types = query.getAll('type');
+  const all = [activity(), httpAccessActivity()] as { type: string }[];
+  return types.length ? all.filter(a => types.includes(a.type)) : all;
 }
 
 function backup(): object {
