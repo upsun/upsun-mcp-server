@@ -503,8 +503,10 @@ async function pollProfile(
       if (timeout.aborted) {
         break;
       }
+      // The profile exists at this point: every error names its uuid, so the agent can read it later.
       if (!(error instanceof ResponseError)) {
-        throw error;
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Could not read the profile ${uuid}: ${reason}`, { cause: error });
       }
       if (error.response?.status === 404) {
         continue;

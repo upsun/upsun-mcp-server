@@ -585,13 +585,18 @@ describe('Blackfire profile Command Module', () => {
       await expect(safe()).rejects.toThrow(`Could not read the profile ${SIG_UUID} (HTTP 500).`);
     });
 
-    it('passes a network error on', async () => {
+    it('names the uuid of the profile in a network error', async () => {
       profileReplies = [
         () => {
           throw new TypeError('fetch failed');
         },
       ];
-      await expect(safe()).rejects.not.toThrow(/Could not read the profile/);
+      await expect(safe()).rejects.toThrow(new RegExp(`^Could not read the profile ${SIG_UUID}: `));
+    });
+
+    it('names the uuid of the profile when its reply is not JSON', async () => {
+      profileReplies = [() => new Response('not json', { status: 200 })];
+      await expect(safe()).rejects.toThrow(new RegExp(`^Could not read the profile ${SIG_UUID}: `));
     });
 
     it('waits with the real sleep', async () => {
