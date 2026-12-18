@@ -3,6 +3,8 @@ import type { NodeMcpRequestHandler } from '@modelcontextprotocol/node';
 import {
   createMcpHandler,
   isLegacyRequest,
+  MissingRequiredClientCapabilityError,
+  UnsupportedProtocolVersionError,
   WebStandardStreamableHTTPServerTransport,
 } from '@modelcontextprotocol/server';
 import type {
@@ -22,6 +24,22 @@ import { reportError } from '../errorReporting.js';
 
 const httpLog = createLogger('Web:HTTP');
 
+// The MCP SDK reports these rejections as plain errors, with no type to match.
+const CLIENT_REJECTION_PREFIXES = [
+  'Rejected inbound request',
+  'Rejected 2025-era request',
+  'Unsupported Media Type',
+];
+
+/** True when the MCP handler reports a request that it rejected for a client fault. */
+export function isClientRejection(error: Error): boolean {
+  return (
+    error instanceof UnsupportedProtocolVersionError ||
+    error instanceof MissingRequiredClientCapabilityError ||
+    CLIENT_REJECTION_PREFIXES.some(prefix => error.message.startsWith(prefix))
+  );
+}
+
 /**
  * Stateless Streamable HTTP transport: every request gets a fresh MCP server,
  * and no session id is issued or accepted. Serves both 2025-era clients and
@@ -36,22 +54,16 @@ export class HttpTransport {
     // JSON responses settle only after the tool completes, so an upstream 401
     // recorded by the tool can still replace them. Legacy requests are served
     // by serveLegacy(), as the SDK's own legacy leg always streams.
-    this.handler = createMcpHandler(
-      ctx => {
-        try {
-          return this.createServer(ctx);
-        } catch (error) {
+    this.handler = createMcpHandler(ctx => this.createServer(ctx), {
+      legacy: 'reject',
+      responseMode: 'json',
+      onerror: error => {
+        httpLog.error('MCP handler error:', error);
+        if (!isClientRejection(error)) {
           reportError(error, { component: 'mcp-handler' });
-          throw error;
         }
       },
-      {
-        legacy: 'reject',
-        responseMode: 'json',
-        // Not sent to Sentry: the SDK also reports here the requests that it rejects for a client fault.
-        onerror: error => httpLog.error('MCP handler error:', error),
-      }
-    );
+    });
     this.nodeHandler = toNodeHandler(
       {
         fetch: async (request, options) => {

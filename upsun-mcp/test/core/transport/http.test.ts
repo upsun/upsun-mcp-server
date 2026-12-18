@@ -1,10 +1,14 @@
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach } from '@jest/globals';
-import { McpServer } from '@modelcontextprotocol/server';
+import {
+  McpServer,
+  MissingRequiredClientCapabilityError,
+  UnsupportedProtocolVersionError,
+} from '@modelcontextprotocol/server';
 import request from 'supertest';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 
 import { GatewayServer } from '../../../src/core/gateway.js';
-import { HttpTransport } from '../../../src/core/transport/http.js';
+import { HttpTransport, isClientRejection } from '../../../src/core/transport/http.js';
 import { JwtTokenVerifier, WritableMode } from '../../../src/core/authentication.js';
 import { ToolWrapper } from '../../../src/core/helper.js';
 import { createTestAuth } from '../../helpers/jwt.js';
@@ -303,5 +307,35 @@ describe('GatewayServer default verifier', () => {
     } finally {
       fromConfig.mockRestore();
     }
+  });
+});
+
+// The MCP handler reports client rejections and server faults through one callback; only faults go to Sentry.
+describe('isClientRejection', () => {
+  it('matches an unsupported protocol version', () => {
+    const error = new UnsupportedProtocolVersionError({
+      supported: ['2026-07-28'],
+      requested: '1999-01-01',
+    });
+    expect(isClientRejection(error)).toBe(true);
+  });
+
+  it('matches a missing client capability', () => {
+    const error = new MissingRequiredClientCapabilityError({
+      requiredCapabilities: { sampling: {} },
+    });
+    expect(isClientRejection(error)).toBe(true);
+  });
+
+  it.each([
+    'Rejected inbound request (h1): bad header',
+    'Rejected 2025-era request on a modern-only endpoint (c2): no session',
+    'Unsupported Media Type: Content-Type must be application/json',
+  ])('matches the SDK rejection "%s"', message => {
+    expect(isClientRejection(new Error(message))).toBe(true);
+  });
+
+  it('does not match a server fault', () => {
+    expect(isClientRejection(new Error('Authentication middleware did not run'))).toBe(false);
   });
 });
