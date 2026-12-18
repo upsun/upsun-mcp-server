@@ -1,6 +1,9 @@
 /** Replaces each basic auth password; the user names stay, so the agent sees that auth is on. */
 export const REDACTED = '[redacted]';
 
+/** Tells the agent, in a tool description, that the passwords are redacted. */
+export const BASIC_AUTH_NOTE = `Basic auth passwords show as "${REDACTED}"; the user names stay.`;
+
 // The API sends environment passwords in clear text and route passwords as crypt hashes.
 const BASIC_AUTH_KEYS = new Set(['basicAuth', 'basic_auth']);
 

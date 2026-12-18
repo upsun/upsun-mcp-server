@@ -327,7 +327,7 @@ export class MockApi {
       if (!result) {
         return notFound(res);
       }
-      res.writeHead(200, { 'content-type': result.contentType });
+      res.writeHead(result.status, { 'content-type': result.contentType });
       res.end(result.body);
       return;
     }

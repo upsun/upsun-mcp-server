@@ -11,7 +11,7 @@ import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
 import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
-import { REDACTED, redactBasicAuth } from '../core/redact.js';
+import { BASIC_AUTH_NOTE, redactBasicAuth } from '../core/redact.js';
 import { deployedRoutes } from './route.js';
 
 // Create logger for environment operations
@@ -19,8 +19,6 @@ const log = createLogger('MCP:Tool:environment-commands');
 
 /** Top-level keys of a deployment kept in the default (non-full) reply. */
 const DEPLOYMENT_KEYS = ['webapps', 'workers', 'tasks', 'services', 'routes', 'restrictRobots'];
-
-const BASIC_AUTH_NOTE = `Basic auth passwords show as "${REDACTED}"; the user names stay.`;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
