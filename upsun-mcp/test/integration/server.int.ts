@@ -1,5 +1,5 @@
 import { generateKeyPair, SignJWT } from 'jose';
-import { DERIVED_BAD_TOKENS, postInitialize } from '../shared/mcp.js';
+import { DERIVED_BAD_TOKENS, McpSession, postInitialize } from '../shared/mcp.js';
 import { describeReadTools } from '../shared/readTools.js';
 import type { E2eConfig } from '../e2e/helpers/config.js';
 import { resolveFixture } from '../e2e/helpers/fixture.js';
@@ -105,6 +105,41 @@ it('create-blackfire-profile sends the signed query to the route and returns the
       '%7B%22blackfire-metadata%22%3A%7B%22title%22%3A%22Integration%20test%22%7D%7D'
   );
   expect(text).not.toContain(SEED.blackfireServerToken);
+});
+
+// A 2026-07-28 client cancels a call by closing its HTTP request. A 2025-era client sends
+// notifications/cancelled in another request, which a stateless server cannot match to the call.
+it('create-blackfire-profile sends no request to the route when a 2026-07-28 client cancels the call', async () => {
+  h.api.signatureDelayMs = 500;
+  const session = await McpSession.open(h.server.mcpUrl, h.token, {}, true);
+  try {
+    const controller = new AbortController();
+    const call = session.rawCall(
+      'create-blackfire-profile',
+      {
+        project_id: SEED.projectId,
+        environment_name: SEED.environmentName,
+        method: 'GET',
+        url: `${h.api.url}${SEED.blackfireTargetPath}`,
+      },
+      controller.signal
+    );
+    const signatures = (): number =>
+      h.api.requests.filter(r => r.path === '/agent-api/v1/signatures').length;
+    const before = signatures();
+    const targets = h.api.requests.filter(r => r.path === SEED.blackfireTargetPath).length;
+    while (signatures() === before) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    // The signature reply comes 500 ms after the request: the server must not send the profiled request then.
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(h.api.requests.filter(r => r.path === SEED.blackfireTargetPath)).toHaveLength(targets);
+  } finally {
+    h.api.signatureDelayMs = 0;
+    await session.close();
+  }
 });
 
 it('resolveFixture reads every fixture value from the tool results', async () => {

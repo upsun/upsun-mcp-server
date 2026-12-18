@@ -87,6 +87,8 @@ export class MockApi {
   /** Access tokens issued by the api_token grant, in order. */
   readonly issuedTokens: string[] = [];
   private readonly revokedTokens = new Set<string>();
+  /** Delay of the Blackfire signature reply. */
+  signatureDelayMs = 0;
   private server?: Server;
   private privateKey?: CryptoKey;
   private jwk?: JWK;
@@ -324,6 +326,7 @@ export class MockApi {
       if (req.headers.authorization !== `Basic ${basic}`) {
         return send(res, 401, { error: 'invalid credentials' });
       }
+      await new Promise(resolve => setTimeout(resolve, this.signatureDelayMs));
       return send(res, 201, { signatures: [BLACKFIRE_SIGNATURE] });
     }
 

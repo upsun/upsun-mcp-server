@@ -101,7 +101,10 @@ describe('Blackfire profile Command Module', () => {
   let blackfirePort: number;
   let signatureHandler: Handler;
   let signatureRequests: TargetRequest[];
-  let callbacks: Record<string, (input: Record<string, unknown>) => Promise<any>>;
+  let callbacks: Record<
+    string,
+    (input: Record<string, unknown>, ctx?: { mcpReq: { signal: AbortSignal } }) => Promise<any>
+  >;
   let configs: Record<string, any>;
   let sdkFetch: jest.Mock<(input: string, init?: RequestInit) => Promise<Response>>;
   let profileReplies: (() => Response)[];
@@ -109,9 +112,12 @@ describe('Blackfire profile Command Module', () => {
   let integration: unknown;
   let routes: Record<string, unknown>;
   let sleep: jest.Mock<(ms: number) => Promise<void>>;
+  /** The fake clock of `timing.now`: each fake sleep moves it on. */
+  let clock: number;
   const originalLookup = targetDeps.lookup;
   const originalSleep = timing.sleep;
-  const originalTimeout = timing.requestTimeoutMs;
+  const originalNow = timing.now;
+  const originalTimeout = timing.callTimeoutMs;
 
   beforeAll(async () => {
     target = createServer((req, res) => {
@@ -202,27 +208,36 @@ describe('Blackfire profile Command Module', () => {
       return json({ message: 'Not Found' }, 404);
     });
     targetDeps.lookup = jest.fn(async () => [{ address: '127.0.0.1', family: 4 }]);
-    sleep = jest.fn(async () => {});
+    clock = 0;
+    timing.now = () => clock;
+    sleep = jest.fn(async (ms: number) => {
+      clock += ms;
+    });
     timing.sleep = sleep;
-    timing.requestTimeoutMs = originalTimeout;
+    timing.callTimeoutMs = originalTimeout;
 
     register();
   });
 
   afterEach(() => {
     targetDeps.lookup = originalLookup;
+    timing.now = originalNow;
     timing.sleep = originalSleep;
-    timing.requestTimeoutMs = originalTimeout;
+    timing.callTimeoutMs = originalTimeout;
     jest.restoreAllMocks();
   });
 
   const origin = (): string => `http://${HOST}:${port}`;
   const url = (path = '/page?x=1'): string => `${origin()}${path}`;
-  const call = (tool: string, args: Record<string, unknown> = {}) =>
-    callbacks[tool]({ project_id: P, environment_name: ENV, url: url(), method: 'GET', ...args });
-  const safe = (args: Record<string, unknown> = {}) => call('create-blackfire-profile', args);
-  const unsafe = (args: Record<string, unknown> = {}) =>
-    call('create-blackfire-profile-unsafe', { method: 'POST', ...args });
+  const call = (tool: string, args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+    callbacks[tool](
+      { project_id: P, environment_name: ENV, url: url(), method: 'GET', ...args },
+      signal && { mcpReq: { signal } }
+    );
+  const safe = (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+    call('create-blackfire-profile', args, signal);
+  const unsafe = (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+    call('create-blackfire-profile-unsafe', { method: 'POST', ...args }, signal);
 
   describe('registration', () => {
     it('registers both tools in write mode, with their annotations and no full argument', () => {
@@ -354,7 +369,7 @@ describe('Blackfire profile Command Module', () => {
     });
 
     it('cuts a body that never ends at the time limit', async () => {
-      timing.requestTimeoutMs = 100;
+      timing.callTimeoutMs = 100;
       let closed!: Promise<void>;
       handler = (_req, res) => {
         closed = new Promise(resolve => res.on('close', () => resolve()));
@@ -490,15 +505,40 @@ describe('Blackfire profile Command Module', () => {
       expect(result).not.toHaveProperty('blackfire_url');
     });
 
-    it('returns pending after 15 tries', async () => {
+    // The waits 0.5 s, 1 s ... 6 s add up to 39 s; a wait of 6.5 s more passes 45 s.
+    it('returns pending with the uuid when the next wait passes the time limit of the call', async () => {
       profileReplies = [() => json({ profile: { status_name: 'in_progress' } })];
       const result = parsedText(await safe());
       expect(result.status).toBe('pending');
       expect(result.uuid).toBe(SIG_UUID);
       // The graph URL comes from a finished profile only.
       expect(result).not.toHaveProperty('blackfire_url');
-      expect(sleep).toHaveBeenCalledTimes(15);
-      expect(sleep.mock.calls.at(-1)).toEqual([7500]);
+      expect(sleep).toHaveBeenCalledTimes(12);
+      expect(sleep.mock.calls.at(-1)).toEqual([6000]);
+      expect(clock).toBe(39_000);
+    });
+
+    it('counts the time of the profiled request in the time limit of the call', async () => {
+      profileReplies = [() => json({ profile: { status_name: 'in_progress' } })];
+      handler = (req, res) => {
+        clock += 44_000;
+        profiled(req, res);
+      };
+      expect(parsedText(await safe()).status).toBe('pending');
+      expect(sleep.mock.calls).toEqual([[500]]);
+    });
+
+    it('stops at the next poll when the client cancels the call', async () => {
+      const controller = new AbortController();
+      profileReplies = [
+        () => {
+          controller.abort();
+          return json({ profile: { status_name: 'in_progress' } });
+        },
+      ];
+      await expect(safe({}, controller.signal)).rejects.toThrow('The call was cancelled.');
+      const polls = sdkFetch.mock.calls.filter(([u]) => u.includes('/observability/'));
+      expect(polls).toHaveLength(1);
     });
 
     it('stops on a status other than finished, empty or in_progress', async () => {
@@ -732,11 +772,13 @@ describe('Blackfire profile Command Module', () => {
     });
 
     it('the time limit of the signature request', async () => {
-      timing.requestTimeoutMs = 50;
+      timing.callTimeoutMs = 50;
       signatureHandler = () => {
         // Never answers.
       };
-      await expect(safe()).rejects.toThrow('Blackfire did not answer in 60 s.');
+      await expect(safe()).rejects.toThrow(
+        'Blackfire did not answer before the time limit of 45 s.'
+      );
     });
 
     it('a signature connection closed before the reply', async () => {
@@ -824,6 +866,49 @@ describe('Blackfire profile Command Module', () => {
     });
   });
 
+  describe('cancellation and time limit, before the profiled request', () => {
+    it('sends nothing when the client cancelled the call before it started', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(safe({}, controller.signal)).rejects.toThrow('The call was cancelled.');
+      expect(signatureRequests).toHaveLength(0);
+      expect(targetRequests).toHaveLength(0);
+    });
+
+    it('does not send the request when the client cancels during the signature request', async () => {
+      const controller = new AbortController();
+      signatureHandler = (_req, res) => {
+        controller.abort();
+        sendJson(res, 201, { signatures: [signature] });
+      };
+      await expect(unsafe({ method: 'DELETE' }, controller.signal)).rejects.toThrow(
+        'The call was cancelled.'
+      );
+      expect(targetRequests).toHaveLength(0);
+    });
+
+    it('stops waiting for a signature reply when the client cancels', async () => {
+      const controller = new AbortController();
+      signatureHandler = () => {
+        controller.abort();
+        // Never answers.
+      };
+      await expect(safe({}, controller.signal)).rejects.toThrow('The call was cancelled.');
+      expect(targetRequests).toHaveLength(0);
+    });
+
+    it('does not send the request when the signature used the whole time limit', async () => {
+      signatureHandler = (_req, res) => {
+        clock += 45_000;
+        sendJson(res, 201, { signatures: [signature] });
+      };
+      await expect(safe()).rejects.toThrow(
+        `The call reached its time limit of 45 s before the request to ${origin()}.`
+      );
+      expect(targetRequests).toHaveLength(0);
+    });
+  });
+
   describe('target errors', () => {
     it('X-Blackfire-Error', async () => {
       handler = (_req, res) => {
@@ -891,11 +976,13 @@ describe('Blackfire profile Command Module', () => {
     });
 
     it('the time limit', async () => {
-      timing.requestTimeoutMs = 50;
+      timing.callTimeoutMs = 50;
       handler = () => {
         // Never answers.
       };
-      await expect(safe()).rejects.toThrow(`${origin()} did not answer in 60 s.`);
+      await expect(safe()).rejects.toThrow(
+        `${origin()} did not answer before the time limit of 45 s.`
+      );
       expect(sdkFetch.mock.calls.some(([u]) => u.includes('/observability/'))).toBe(false);
     });
 

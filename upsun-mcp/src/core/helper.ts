@@ -391,17 +391,17 @@ export class ToolWrapper {
    * })
    * ```
    */
-  static trace<TParams extends Record<string, unknown>, TResult>(
+  static trace<TParams extends Record<string, unknown>, TResult, TContext = unknown>(
     toolName: string,
-    handler: (params: TParams) => Promise<TResult>,
+    handler: (params: TParams, ctx?: TContext) => Promise<TResult>,
     options?: {
       /** Additional attributes to add to the span */
       attributes?: Record<string, string | number | boolean>;
       /** Whether to log parameter values (default: true, set false for sensitive data) */
       logParams?: boolean;
     }
-  ): (params: TParams) => Promise<TResult> {
-    return async (params: TParams): Promise<TResult> => {
+  ): (params: TParams, ctx?: TContext) => Promise<TResult> {
+    return async (params: TParams, ctx?: TContext): Promise<TResult> => {
       return withSpanAsync('mcp-tool', toolName, async () => {
         // Add base attributes
         addSpanAttribute('tool.name', toolName);
@@ -435,7 +435,7 @@ export class ToolWrapper {
 
         try {
           // Execute the actual tool handler
-          const result = await handler(params);
+          const result = await handler(params, ctx);
 
           // Log completion event
           addSpanEvent('tool.execution.complete', {

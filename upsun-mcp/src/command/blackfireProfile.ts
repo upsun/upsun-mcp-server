@@ -12,6 +12,7 @@ import http, { type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:h
 import https from 'node:https';
 import type { LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
+import type { ServerContext } from '@modelcontextprotocol/server';
 import { BlackfireProfilingApi, ThirdPartyIntegrationsApi } from 'upsun-sdk-node';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { z } from 'zod';
@@ -62,15 +63,32 @@ const FORBIDDEN_HEADERS = new Set([
 /** A signature reply has a few hundred bytes. */
 const MAX_REPLY_BYTES = 64 * 1024;
 
-const POLL_TRIES = 15;
 const RETRY_STATUSES = ['empty', 'in_progress'];
 
-/** Waits and time limits, replaceable in tests. */
+/** The clock, the waits and the time limit, replaceable in tests. */
 export const timing = {
+  now: (): number => Date.now(),
   sleep: (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms)),
-  /** Time limit of the signature request and of the profiled request; the error text says 60 s. */
-  requestTimeoutMs: 60_000,
+  /**
+   * Time limit of the whole call, below the 60 s default request timeout of the MCP SDK clients,
+   * so that the client gets the uuid. The error texts say 45 s.
+   */
+  callTimeoutMs: 45_000,
 };
+
+const CANCELLED = 'The call was cancelled.';
+
+/** The end of the call: its time limit and the cancellation by the client. */
+interface CallLimit {
+  deadline: number;
+  signal?: AbortSignal;
+}
+
+function checkCancelled(limit: CallLimit): void {
+  if (limit.signal?.aborted) {
+    throw new Error(CANCELLED);
+  }
+}
 
 /** One signature of the Blackfire agent API (`POST /agent-api/v1/signatures`). */
 export interface BlackfireSignature {
@@ -265,12 +283,15 @@ async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: L
 }
 
 /** Gets one signature from the Blackfire agent API. */
-async function requestSignature(credentials: Credentials): Promise<BlackfireSignature> {
+async function requestSignature(
+  credentials: Credentials,
+  limit: CallLimit
+): Promise<BlackfireSignature> {
   const { url, target } = await signatureEndpoint(credentials.baseUrl);
   const basic = Buffer.from(`${credentials.serverUuid}:${credentials.serverToken}`).toString(
     'base64'
   );
-  const response = await sendPinned('Blackfire', url, target, 'POST', {
+  const response = await sendPinned('Blackfire', url, target, limit, 'POST', {
     Authorization: `Basic ${basic}`,
     Accept: 'application/json',
   });
@@ -349,12 +370,13 @@ interface PinnedResponse {
 /**
  * Sends one request to the checked address of `url` and follows no redirect. With `readBody`
  * false, it answers at the response headers and discards the body. `label` names the server in
- * the errors.
+ * the errors. It sends nothing when the call is cancelled or at its time limit.
  */
 function sendPinned(
   label: string,
   url: URL,
   target: LookupAddress[],
+  limit: CallLimit,
   method: string,
   headers: OutgoingHttpHeaders,
   body?: string,
@@ -362,6 +384,13 @@ function sendPinned(
 ): Promise<PinnedResponse> {
   const secure = url.protocol === 'https:';
   const hostname = url.hostname.replace(/^\[(.*)\]$/, '$1');
+  checkCancelled(limit);
+  const remainingMs = limit.deadline - timing.now();
+  if (remainingMs <= 0) {
+    return Promise.reject(
+      new Error(`The call reached its time limit of 45 s before the request to ${label}.`)
+    );
+  }
   return new Promise<PinnedResponse>((resolve, reject) => {
     let settled = false;
     const settle = (action: () => void): void => {
@@ -417,10 +446,18 @@ function sendPinned(
     );
     // The time limit also bounds a body that never ends: it is cut at the limit.
     const timer = setTimeout(() => {
-      settle(() => reject(new Error(`${label} did not answer in 60 s.`)));
+      settle(() => reject(new Error(`${label} did not answer before the time limit of 45 s.`)));
       request.destroy();
-    }, timing.requestTimeoutMs);
-    request.on('close', () => clearTimeout(timer));
+    }, remainingMs);
+    const onCancel = (): void => {
+      settle(() => reject(new Error(CANCELLED)));
+      request.destroy();
+    };
+    limit.signal?.addEventListener('abort', onCancel, { once: true });
+    request.on('close', () => {
+      clearTimeout(timer);
+      limit.signal?.removeEventListener('abort', onCancel);
+    });
     request.on('error', (error: NodeJS.ErrnoException) => {
       settle(() =>
         reject(new Error(`${label} could not be reached: ${error.code ?? error.message}.`))
@@ -433,18 +470,20 @@ function sendPinned(
 type PollResult = { status: 'finished'; graphUrl?: string } | { status: 'pending' };
 
 /**
- * Polls the profile until it is finished, or returns "pending" after the last try. A finished
- * profile gives the URL of its graph page in Blackfire.
+ * Polls the profile until it is finished, or returns "pending" when the next wait passes the
+ * time limit of the call. A finished profile gives the URL of its graph page in Blackfire.
  */
 async function pollProfile(
   adapter: McpAdapter,
   projectId: string,
   environmentName: string,
-  uuid: string
+  uuid: string,
+  limit: CallLimit
 ): Promise<PollResult> {
   const api = new BlackfireProfilingApi(adapter.client.apiConfig);
-  for (let i = 0; i < POLL_TRIES; i++) {
-    await timing.sleep((i + 1) * 500);
+  for (let wait = 500; timing.now() + wait <= limit.deadline; wait += 500) {
+    await timing.sleep(wait);
+    checkCancelled(limit);
     let statusName: unknown;
     let graphUrl: unknown;
     try {
@@ -483,8 +522,10 @@ async function createProfile(
   adapter: McpAdapter,
   toolName: string,
   allowedMethods: string[],
-  input: ProfileInput
+  input: ProfileInput,
+  signal?: AbortSignal
 ): Promise<ReturnType<typeof Response.json>> {
+  const limit: CallLimit = { deadline: timing.now() + timing.callTimeoutMs, signal };
   const method = input.method.toUpperCase();
   if (!allowedMethods.includes(method)) {
     throw new Error(METHOD_ERRORS[toolName]);
@@ -506,7 +547,7 @@ async function createProfile(
   );
 
   const credentials = await readCredentials(adapter, input.project_id, input.environment_name);
-  const signature = await requestSignature(credentials);
+  const signature = await requestSignature(credentials, limit);
 
   const headers: OutgoingHttpHeaders = {
     ...input.headers,
@@ -531,9 +572,15 @@ async function createProfile(
     }
   }
 
-  const response = await sendPinned(url.origin, url, target, method, headers, body, false);
+  const response = await sendPinned(url.origin, url, target, limit, method, headers, body, false);
   const httpStatus = profiledStatus(url, response.status, response.headers);
-  const poll = await pollProfile(adapter, input.project_id, input.environment_name, signature.uuid);
+  const poll = await pollProfile(
+    adapter,
+    input.project_id,
+    input.environment_name,
+    signature.uuid,
+    limit
+  );
 
   return Response.json({
     uuid: signature.uuid,
@@ -599,7 +646,8 @@ export function registerBlackfireProfile(adapter: McpAdapter): void {
     // errors name only the origin of the url.
     ToolWrapper.trace(
       SAFE_TOOL,
-      (input: ProfileInput) => createProfile(adapter, SAFE_TOOL, SAFE_METHODS, input),
+      (input: ProfileInput, ctx?: ServerContext) =>
+        createProfile(adapter, SAFE_TOOL, SAFE_METHODS, input, ctx?.mcpReq.signal),
       { logParams: false }
     )
   );
@@ -621,7 +669,8 @@ export function registerBlackfireProfile(adapter: McpAdapter): void {
       },
       ToolWrapper.trace(
         UNSAFE_TOOL,
-        (input: ProfileInput) => createProfile(adapter, UNSAFE_TOOL, UNSAFE_METHODS, input),
+        (input: ProfileInput, ctx?: ServerContext) =>
+          createProfile(adapter, UNSAFE_TOOL, UNSAFE_METHODS, input, ctx?.mcpReq.signal),
         { logParams: false }
       )
     );
