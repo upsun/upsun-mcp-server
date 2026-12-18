@@ -1,0 +1,109 @@
+/**
+ * Sends unexpected server errors to Sentry. Errors only: no traces, logs or profiles.
+ */
+
+import * as Sentry from '@sentry/node';
+import type { ErrorEvent, EventHint, ExhaustiveDataCollection } from '@sentry/node';
+import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
+import { sentryConfig } from './config.js';
+
+/** An error in the caller's input, that the caller can fix. Sentry does not get it. */
+export class ClientError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ClientError';
+  }
+}
+
+const SECRET_HEADERS = new Set(['authorization', 'upsun-api-token', 'cookie']);
+const JWT_PATTERN = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+
+// Tool arguments and API bodies hold customer data: collect none of it.
+const DATA_COLLECTION = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: {
+    request: { allow: ['content-type', 'user-agent', 'mcp-protocol-version'] },
+    response: false,
+  },
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  stackFrameVariables: false,
+  frameContextLines: 5,
+} satisfies ExhaustiveDataCollection;
+
+/** True for an unexpected server fault; false for a client error or an upstream 4xx. */
+export function isReportable(error: unknown): boolean {
+  if (error instanceof ClientError) {
+    return false;
+  }
+  if (error instanceof ResponseError && error.response.status < 500) {
+    return false;
+  }
+  return true;
+}
+
+function filterJwt(text: string | undefined): string | undefined {
+  return text?.replace(JWT_PATTERN, '[Filtered]');
+}
+
+/** Drops the event of an error that is not reportable, and removes secrets and personal data. */
+export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | null {
+  if (!isReportable(hint.originalException)) {
+    return null;
+  }
+  delete event.user;
+  if (event.request) {
+    delete event.request.data;
+    delete event.request.cookies;
+    const headers = event.request.headers;
+    if (headers) {
+      for (const name of Object.keys(headers)) {
+        if (SECRET_HEADERS.has(name.toLowerCase())) {
+          delete headers[name];
+        }
+      }
+    }
+  }
+  event.message = filterJwt(event.message);
+  for (const exception of event.exception?.values ?? []) {
+    exception.value = filterJwt(exception.value);
+  }
+  return event;
+}
+
+/** Starts Sentry when a DSN is set. Call it before Express loads. */
+export function initSentry(): void {
+  if (!sentryConfig.enabled) {
+    return;
+  }
+  // No tracesSampleRate or tracesSampler: Sentry does no tracing. OpenTelemetry keeps the traces.
+  Sentry.init({
+    dsn: sentryConfig.dsn,
+    environment: sentryConfig.environment,
+    release: sentryConfig.release,
+    enableOpenTelemetrySetup: false,
+    dataCollection: DATA_COLLECTION,
+    beforeSend: scrubEvent,
+  });
+}
+
+/** Sends an error to Sentry. The tags name the tool or the component, never its arguments. */
+export function reportError(error: unknown, tags: Record<string, string>): void {
+  Sentry.captureException(error, { tags });
+}
+
+/** Sends the queued events. Resolves at once when Sentry is off. */
+export async function flushSentry(timeoutMs: number): Promise<void> {
+  await Sentry.flush(timeoutMs);
+}
+
+/** Sends the queued events and stops Sentry. */
+export async function closeSentry(timeoutMs: number): Promise<void> {
+  await Sentry.close(timeoutMs);
+}

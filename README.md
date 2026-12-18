@@ -947,6 +947,16 @@ The server includes comprehensive logging. Set the log level:
 LOG_LEVEL=DEBUG  # DEBUG, INFO, WARN, ERROR, NONE
 ```
 
+### Error Monitoring
+
+The server sends unexpected errors to Sentry when `SENTRY_DSN` is set. Without it, Sentry stays off.
+
+- Sentry gets errors only: no traces, logs or profiles. OpenTelemetry keeps the traces.
+- An input error that the caller can fix (`ClientError`) and an Upsun API 4xx do not go to Sentry.
+- Sentry gets no tool arguments, request or response bodies, cookies, user data or tokens.
+- The Sentry environment is `SENTRY_ENVIRONMENT`, else Upsun's `PLATFORM_ENVIRONMENT_TYPE`, else `development`.
+- Sentry hooks Express as it loads, so `src/index.ts` and `src/instrument.ts` must not import Express or the gateway.
+
 ## Architecture
 
 ### Core Components

@@ -25,6 +25,8 @@ const config: Config.InitialOptions = {
     'src/**/*.ts',
     '!src/**/*.d.ts',
     '!src/index.ts', // Exclude main entry file
+    '!src/main.ts',
+    '!src/instrument.ts',
     '!src/**/*.types.ts', // Exclude type files
     '!src/**/*.interface.ts', // Exclude interface files
   ],

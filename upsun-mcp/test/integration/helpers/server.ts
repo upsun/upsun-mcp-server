@@ -30,7 +30,7 @@ export class ServerProcess {
   }
 
   /** Starts the server with the Upsun API and Auth URLs pointing at a mock, and waits for /health. */
-  static async start(mockUrl: string): Promise<ServerProcess> {
+  static async start(mockUrl: string, env: Record<string, string> = {}): Promise<ServerProcess> {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     const child = spawn(process.execPath, [ENTRYPOINT], {
@@ -45,6 +45,7 @@ export class ServerProcess {
         API_URL: mockUrl,
         OAUTH_URL: mockUrl,
         OAUTH_BASE_URL: `${url}/`,
+        ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

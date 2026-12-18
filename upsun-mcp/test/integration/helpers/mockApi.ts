@@ -69,6 +69,8 @@ export class MockApi {
   /** Access tokens issued by the api_token grant, in order. */
   readonly issuedTokens: string[] = [];
   private readonly revokedTokens = new Set<string>();
+  /** Paths that answer with this status instead of their usual reply. */
+  readonly faults = new Map<string, number>();
   private server?: Server;
   private privateKey?: CryptoKey;
   private jwk?: JWK;
@@ -291,6 +293,11 @@ export class MockApi {
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (path !== '/.well-known/jwks.json' && (!bearer || this.revokedTokens.has(bearer))) {
       return send(res, 401, { error: 'invalid_token' });
+    }
+
+    const fault = this.faults.get(path);
+    if (fault) {
+      return send(res, fault, { status: 'error', code: fault, title: 'Mock fault', message: '' });
     }
 
     const logs = path.match(

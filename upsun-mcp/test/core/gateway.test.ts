@@ -102,7 +102,7 @@ describe('GatewayServer', () => {
   });
 
   describe('crash handlers', () => {
-    it.each(CRASH_EVENTS)('should exit 1 on %s', event => {
+    it.each(CRASH_EVENTS)('should exit 1 on %s', async event => {
       const exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
       gatewayServer.app.listen = jest.fn().mockReturnValue({ close: jest.fn() }) as any;
       gatewayServer.listen();
@@ -111,7 +111,11 @@ describe('GatewayServer', () => {
         .listeners(event)
         .filter(l => !listenersBefore[event].includes(l as any));
       expect(handlers).toHaveLength(1);
-      (handlers[0] as (...args: any[]) => void)(new Error('boom'), Promise.resolve());
+      // The handler flushes Sentry before it exits.
+      await (handlers[0] as (...args: any[]) => Promise<void>)(
+        new Error('boom'),
+        Promise.resolve()
+      );
 
       expect(exitSpy).toHaveBeenCalledWith(1);
       exitSpy.mockRestore();

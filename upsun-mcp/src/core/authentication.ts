@@ -7,6 +7,7 @@ import type { JWTPayload, JWTVerifyGetKey } from 'jose';
 import { createLogger } from './logger.js';
 import { oauth2Config as appAuthConfig } from './config.js';
 import { WritableMode, HeaderKey, API_KEY_CLIENT_ID } from './types.js';
+import { reportError } from './errorReporting.js';
 
 // Re-export for backward compatibility
 export { WritableMode, HeaderKey, API_KEY_CLIENT_ID } from './types.js';
@@ -210,6 +211,7 @@ export class JwtTokenVerifier {
       if (reason) {
         throw new OAuthError(OAuthErrorCode.InvalidToken, reason);
       }
+      reportError(error, { component: 'auth' });
       throw error;
     }
 
