@@ -933,7 +933,7 @@ describe('Blackfire profile Command Module', () => {
         sendJson(res, 201, { signatures: [signature] });
       };
       await expect(safe()).rejects.toThrow(
-        `The call reached its time limit of 45 s before the request to ${origin()}.`
+        new Error(`The call reached its time limit of 45 s before the request to ${origin()}.`)
       );
       expect(targetRequests).toHaveLength(0);
     });
@@ -990,9 +990,31 @@ describe('Blackfire profile Command Module', () => {
         res.end();
       };
       await expect(safe()).rejects.toThrow(
-        `${origin()} answered with a redirect to ${origin()}/login. Profile the final URL.`
+        `${origin()} answered with a redirect to ${origin()}. Profile the final URL.`
       );
       expect(targetRequests).toHaveLength(1);
+    });
+
+    it('a redirect names neither the path of a relative location nor the path of the url', async () => {
+      handler = (_req, res) => {
+        res.writeHead(302, { Location: '?token=app-token' });
+        res.end();
+      };
+      await expect(safe({ url: url('/reset/secret-path') })).rejects.toThrow(
+        new RegExp(
+          `^${origin().replace(/[.]/g, '\\.')} answered with a redirect to ${origin().replace(/[.]/g, '\\.')}\\. Profile the final URL\\.$`
+        )
+      );
+    });
+
+    it('a redirect to an invalid location', async () => {
+      handler = (_req, res) => {
+        res.writeHead(302, { Location: 'http://[' });
+        res.end();
+      };
+      await expect(safe()).rejects.toThrow(
+        `${origin()} answered with a redirect to an invalid location. Profile the final URL.`
+      );
     });
 
     it('no Blackfire header', async () => {
@@ -1011,7 +1033,9 @@ describe('Blackfire profile Command Module', () => {
         // Never answers.
       };
       await expect(safe()).rejects.toThrow(
-        `${origin()} did not answer before the time limit of 45 s.`
+        `${origin()} did not answer before the time limit of 45 s. The request can have reached ` +
+          `the app. Read its profile ${SIG_UUID} with get-environment-profile before you send the ` +
+          'request again.'
       );
       expect(sdkFetch.mock.calls.some(([u]) => u.includes('/observability/'))).toBe(false);
     });
@@ -1027,11 +1051,35 @@ describe('Blackfire profile Command Module', () => {
       );
     });
 
+    // The app can have run the write: the error gives the uuid, to check before a retry.
+    it('names the uuid when the connection closes before the reply to a write', async () => {
+      handler = req => req.socket.destroy();
+      await expect(unsafe({ method: 'DELETE' })).rejects.toThrow(
+        `${origin()} could not be reached: ECONNRESET. The request can have reached the app. ` +
+          `Read its profile ${SIG_UUID} with get-environment-profile`
+      );
+      expect(targetRequests).toHaveLength(1);
+    });
+
+    it('names the uuid when the client cancels while the request waits for its reply', async () => {
+      const controller = new AbortController();
+      handler = () => {
+        controller.abort();
+        // Never answers.
+      };
+      await expect(safe({}, controller.signal)).rejects.toThrow(
+        `The call was cancelled. The request can have reached the app. Read its profile ${SIG_UUID}`
+      );
+    });
+
     it('a TLS error', async () => {
       routes = { [`https://${HOST}:${port}/`]: {} };
       const target = `https://${HOST}:${port}`;
       await expect(safe({ url: `${target}/` })).rejects.toThrow(
-        new RegExp(`^${target.replace(/[.]/g, '\\.')} could not be reached: [A-Z_]+\\.$`)
+        new RegExp(
+          `^${target.replace(/[.]/g, '\\.')} could not be reached: [A-Z_]+\\. The request can have ` +
+            `reached the app\\. Read its profile ${SIG_UUID} `
+        )
       );
     });
   });

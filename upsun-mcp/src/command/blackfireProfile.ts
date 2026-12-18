@@ -78,6 +78,9 @@ export const timing = {
 
 const CANCELLED = 'The call was cancelled.';
 
+/** An error of `sendPinned` before it sent anything. */
+class NotSentError extends Error {}
+
 /** The end of the call: its time limit and the cancellation by the client. */
 interface CallLimit {
   deadline: number;
@@ -318,11 +321,10 @@ async function requestSignature(
   return signature as unknown as BlackfireSignature;
 }
 
-/** A URL without its query string and fragment, which can hold secrets, for an error message. */
-function withoutQuery(raw: string, base: URL): string {
+/** The origin of a redirect location, for an error message: its path and query can hold secrets. */
+function locationOrigin(raw: string, base: URL): string {
   try {
-    const url = new URL(raw, base);
-    return `${url.origin}${url.pathname}`;
+    return new URL(raw, base).origin;
   } catch {
     return 'an invalid location';
   }
@@ -350,7 +352,7 @@ function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders):
       );
     }
     throw new Error(
-      `${url.origin} answered with a redirect to ${withoutQuery(headers.location, url)}. ` +
+      `${url.origin} answered with a redirect to ${locationOrigin(headers.location, url)}. ` +
         'Profile the final URL.'
     );
   }
@@ -384,11 +386,13 @@ function sendPinned(
 ): Promise<PinnedResponse> {
   const secure = url.protocol === 'https:';
   const hostname = url.hostname.replace(/^\[(.*)\]$/, '$1');
-  checkCancelled(limit);
+  if (limit.signal?.aborted) {
+    return Promise.reject(new NotSentError(CANCELLED));
+  }
   const remainingMs = limit.deadline - timing.now();
   if (remainingMs <= 0) {
     return Promise.reject(
-      new Error(`The call reached its time limit of 45 s before the request to ${label}.`)
+      new NotSentError(`The call reached its time limit of 45 s before the request to ${label}.`)
     );
   }
   return new Promise<PinnedResponse>((resolve, reject) => {
@@ -579,7 +583,20 @@ async function createProfile(
     }
   }
 
-  const response = await sendPinned(url.origin, url, target, limit, method, headers, body, false);
+  let response;
+  try {
+    response = await sendPinned(url.origin, url, target, limit, method, headers, body, false);
+  } catch (error) {
+    if (error instanceof NotSentError) {
+      throw error;
+    }
+    // The app can have run the request: the uuid lets the agent check before it sends it again.
+    throw new Error(
+      `${(error as Error).message} The request can have reached the app. Read its profile ` +
+        `${signature.uuid} with get-environment-profile before you send the request again.`,
+      { cause: error }
+    );
+  }
   const httpStatus = profiledStatus(url, response.status, response.headers);
   const poll = await pollProfile(
     adapter,
