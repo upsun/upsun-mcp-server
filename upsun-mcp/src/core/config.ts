@@ -8,6 +8,7 @@
  * - OAuth2 configuration
  * - Storage configuration (Redis, tokens)
  * - OpenTelemetry configuration
+ * - Sentry configuration
  */
 
 import dotenv from 'dotenv';
@@ -15,6 +16,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { existsSync, readFileSync } from 'fs';
 import { LogLevel } from './types.js';
+import * as pjson from '../../package.json' with { type: 'json' };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -236,6 +238,26 @@ export const otelConfig = {
 } as const;
 
 /**
+ * Sentry configuration (errors only)
+ */
+const sentryDsn = process.env.SENTRY_DSN || undefined;
+
+export const sentryConfig = {
+  /** Sentry DSN; without it, Sentry stays off */
+  dsn: sentryDsn,
+
+  /** Whether errors go to Sentry */
+  enabled: sentryDsn !== undefined,
+
+  /** Sentry environment: Upsun sets PLATFORM_ENVIRONMENT_TYPE at runtime */
+  environment:
+    process.env.SENTRY_ENVIRONMENT || process.env.PLATFORM_ENVIRONMENT_TYPE || 'development',
+
+  /** Sentry release */
+  release: pjson.default.version,
+} as const;
+
+/**
  * Application configuration
  */
 export const appConfig = {
@@ -290,6 +312,10 @@ Configuration:
     - Service: ${otelConfig.serviceName}
     - Namespace: ${otelConfig.serviceNamespace || 'N/A'}
     - Instance: ${otelConfig.serviceInstanceId}
+  
+  Sentry:
+    - Enabled: ${sentryConfig.enabled}
+    - Environment: ${sentryConfig.environment}
   
   Application:
     - Environment: ${appConfig.nodeEnv}

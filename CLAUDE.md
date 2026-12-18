@@ -16,6 +16,9 @@ Read tools add `full: Schema.full()` to the schema and return
 `Response.json(full ? result : lean(result))`. For an enveloped list, pass
 `lean(result, { itemsKey: 'items' })` so the pagination links survive.
 
+A tool throws `ClientError` (`src/core/errorReporting.ts`) for an input error
+that the caller can fix. Sentry gets every other error.
+
 ## Gotchas
 
 - Write tools are off by default; only the `enable-write` header enables them.

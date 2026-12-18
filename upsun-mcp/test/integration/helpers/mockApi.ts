@@ -1,4 +1,10 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
@@ -36,6 +42,7 @@ export interface ApiRequest {
   /** The query string, with its leading "?". */
   query: string;
   authorization?: string;
+  headers: IncomingHttpHeaders;
   /** The parsed JSON body, if any. */
   body?: unknown;
 }
@@ -69,6 +76,8 @@ export class MockApi {
   /** Access tokens issued by the api_token grant, in order. */
   readonly issuedTokens: string[] = [];
   private readonly revokedTokens = new Set<string>();
+  /** Paths that answer with this status instead of their usual reply. */
+  readonly faults = new Map<string, number>();
   private server?: Server;
   private privateKey?: CryptoKey;
   private jwk?: JWK;
@@ -277,6 +286,7 @@ export class MockApi {
       path,
       query: new URL(req.url ?? '/', this.url).search,
       authorization: req.headers.authorization,
+      headers: req.headers,
       body: !raw
         ? undefined
         : req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
@@ -291,6 +301,11 @@ export class MockApi {
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (path !== '/.well-known/jwks.json' && (!bearer || this.revokedTokens.has(bearer))) {
       return send(res, 401, { error: 'invalid_token' });
+    }
+
+    const fault = this.faults.get(path);
+    if (fault) {
+      return send(res, fault, { status: 'error', code: fault, title: 'Mock fault', message: '' });
     }
 
     const logs = path.match(

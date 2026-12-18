@@ -1,6 +1,7 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerOrganization } from '../../src/command/organization.js';
+import { ClientError } from '../../src/core/errorReporting.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
 // Mock the logger module
@@ -380,7 +381,10 @@ describe('Organization Command Module', () => {
       (mockAdapter as { hasUser: boolean }).hasUser = false;
       const callback = toolCallbacks['list-organization'];
 
-      await expect(callback({})).rejects.toThrow(
+      const call = callback({});
+      // A ClientError is the caller's fault: Sentry does not get it.
+      await expect(call).rejects.toThrow(ClientError);
+      await expect(call).rejects.toThrow(
         'list-organization needs a user token. This is a client_credentials token, which has no user.'
       );
       expect(mockClient.organizations.listCurrentUserOrgs).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerRoute } from '../../src/command/route.js';
+import { ClientError } from '../../src/core/errorReporting.js';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
@@ -153,26 +154,28 @@ describe('Route Command Module', () => {
         },
       });
 
-      await expect(
-        toolCallbacks['get-route']({
-          project_id: 'test-project-1',
-          environment_name: 'main',
-          route_id: 'api',
-        })
-      ).rejects.toThrow(
+      const call = toolCallbacks['get-route']({
+        project_id: 'test-project-1',
+        environment_name: 'main',
+        route_id: 'api',
+      });
+      // A ClientError is the caller's fault: Sentry does not get it.
+      await expect(call).rejects.toThrow(ClientError);
+      await expect(call).rejects.toThrow(
         'Route id api matches 2 URLs: https://api.example.com/, https://api.example.org/. ' +
           'Pass one of these URLs as route_id.'
       );
     });
 
     it('fails when no route matches route_id', async () => {
-      await expect(
-        toolCallbacks['get-route']({
-          project_id: 'test-project-1',
-          environment_name: 'main',
-          route_id: 'https://{default}/',
-        })
-      ).rejects.toThrow('Route not found: https://{default}/');
+      const call = toolCallbacks['get-route']({
+        project_id: 'test-project-1',
+        environment_name: 'main',
+        route_id: 'https://{default}/',
+      });
+      // A ClientError is the caller's fault: Sentry does not get it.
+      await expect(call).rejects.toThrow(ClientError);
+      await expect(call).rejects.toThrow('Route not found: https://{default}/');
     });
 
     it('fails when route_id is omitted and no route is primary', async () => {
@@ -223,9 +226,13 @@ describe('Route Command Module', () => {
         new ResponseError(new Response('{}', { status: 404 }), 'HTTP 404 Not Found')
       );
 
-      await expect(
-        toolCallbacks['list-route']({ project_id: 'test-project-1', environment_name: 'main' })
-      ).rejects.toThrow(
+      const call = toolCallbacks['list-route']({
+        project_id: 'test-project-1',
+        environment_name: 'main',
+      });
+      // A ClientError is the caller's fault: Sentry does not get it.
+      await expect(call).rejects.toThrow(ClientError);
+      await expect(call).rejects.toThrow(
         'Environment main of project test-project-1 has no current deployment, or does not exist'
       );
     });

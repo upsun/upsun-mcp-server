@@ -1,10 +1,16 @@
 import { describe, it, expect, jest, beforeAll, beforeEach, afterEach } from '@jest/globals';
-import { McpServer } from '@modelcontextprotocol/server';
+import {
+  McpServer,
+  MissingRequiredClientCapabilityError,
+  UnsupportedProtocolVersionError,
+} from '@modelcontextprotocol/server';
+import * as Sentry from '@sentry/node';
+import type { ErrorEvent } from '@sentry/node';
 import request from 'supertest';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 
 import { GatewayServer } from '../../../src/core/gateway.js';
-import { HttpTransport } from '../../../src/core/transport/http.js';
+import { HttpTransport, isClientRejection } from '../../../src/core/transport/http.js';
 import { JwtTokenVerifier, WritableMode } from '../../../src/core/authentication.js';
 import { ToolWrapper } from '../../../src/core/helper.js';
 import { createTestAuth } from '../../helpers/jwt.js';
@@ -303,5 +309,124 @@ describe('GatewayServer default verifier', () => {
     } finally {
       fromConfig.mockRestore();
     }
+  });
+});
+
+// The MCP handler reports client rejections and server faults through one callback; only faults go to Sentry.
+describe('isClientRejection', () => {
+  it('matches an unsupported protocol version', () => {
+    const error = new UnsupportedProtocolVersionError({
+      supported: ['2026-07-28'],
+      requested: '1999-01-01',
+    });
+    expect(isClientRejection(error)).toBe(true);
+  });
+
+  it('matches a missing client capability', () => {
+    const error = new MissingRequiredClientCapabilityError({
+      requiredCapabilities: { sampling: {} },
+    });
+    expect(isClientRejection(error)).toBe(true);
+  });
+
+  it.each([
+    'Rejected inbound request (h1): bad header',
+    'Rejected 2025-era request on a modern-only endpoint (c2): no session',
+    'Unsupported Media Type: Content-Type must be application/json',
+  ])('matches the SDK rejection "%s"', message => {
+    expect(isClientRejection(new Error(message))).toBe(true);
+  });
+
+  it('does not match a server fault', () => {
+    expect(isClientRejection(new Error('Authentication middleware did not run'))).toBe(false);
+  });
+});
+
+/** Adapter whose bearer setup fails, so that building the MCP server throws. */
+class FaultyAdapter extends StubAdapter {
+  override readonly useBearerToken = jest.fn(() => {
+    throw new Error('adapter fault');
+  });
+}
+
+class ScopeFaultAdapter extends StubAdapter {
+  constructor(mode: WritableMode) {
+    super(mode);
+    (this.server as any).resolveScopeChallenge = () => {
+      throw new Error('scope fault');
+    };
+  }
+}
+
+describe('HttpTransport Sentry reports', () => {
+  const events: ErrorEvent[] = [];
+  let gateway: GatewayServer<any>;
+
+  beforeAll(async () => {
+    auth = await createTestAuth();
+    jwt = await auth.sign({ sub: 'user-1' });
+    // No default integrations: they would add process handlers to the Jest worker.
+    Sentry.init({
+      dsn: 'https://public@o1.ingest.sentry.io/1',
+      defaultIntegrations: false,
+      beforeSend: event => {
+        events.push(event);
+        return null;
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await Sentry.close(100);
+  });
+
+  beforeEach(() => {
+    events.length = 0;
+    gateway = new GatewayServer(FaultyAdapter as any, undefined, auth.verifier());
+  });
+
+  const post = (headers: Record<string, string>, body: unknown) =>
+    request(gateway.app)
+      .post('/mcp')
+      .set('Accept', 'application/json, text/event-stream')
+      .set({ authorization: `Bearer ${jwt}`, ...headers })
+      .send(body as object);
+
+  // The MCP SDK answers 500 itself and reports the fault to the createMcpHandler onerror.
+  it('reports a server fault on a modern request', async () => {
+    const res = await post(toolCall.modern.headers, toolCall.modern.body);
+
+    expect(res.status).toBe(500);
+    await Sentry.flush(1000);
+    expect(events.map(event => event.tags?.component)).toEqual(['mcp-handler']);
+  });
+
+  // The legacy transport answers 500 itself and passes the fault to server.onerror.
+  it('reports a transport fault on a legacy request', async () => {
+    gateway = new GatewayServer(ScopeFaultAdapter as any, undefined, auth.verifier());
+    const res = await post({}, initialize);
+
+    expect(res.status).toBe(500);
+    await Sentry.flush(1000);
+    expect(events.map(event => event.exception?.values?.at(-1)?.value)).toEqual(['scope fault']);
+  });
+
+  // The legacy transport passes this client fault to server.onerror too, with a 406 response.
+  it('reports no event for a client fault on a legacy request', async () => {
+    gateway = new GatewayServer(StubAdapter as any, undefined, auth.verifier());
+    const res = await post({ accept: 'application/json' }, initialize);
+
+    expect(res.status).toBe(406);
+    await Sentry.flush(1000);
+    expect(events).toEqual([]);
+  });
+
+  // The legacy path throws out of the fetch handler, to the toNodeHandler onerror.
+  it('reports a server fault on a legacy request', async () => {
+    const res = await post({}, initialize);
+
+    expect(res.status).toBe(500);
+    await Sentry.flush(1000);
+    expect(events.map(event => event.tags?.component)).toEqual(['mcp-handler']);
   });
 });

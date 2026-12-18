@@ -3,6 +3,8 @@ import type { NodeMcpRequestHandler } from '@modelcontextprotocol/node';
 import {
   createMcpHandler,
   isLegacyRequest,
+  MissingRequiredClientCapabilityError,
+  UnsupportedProtocolVersionError,
   WebStandardStreamableHTTPServerTransport,
 } from '@modelcontextprotocol/server';
 import type {
@@ -18,8 +20,25 @@ import { extractMode, isApiKeyAuth } from '../authentication.js';
 import type { McpAuthInfo } from '../authentication.js';
 import { GatewayServer } from '../gateway.js';
 import { requestContext } from '../requestContext.js';
+import { reportError } from '../errorReporting.js';
 
 const httpLog = createLogger('Web:HTTP');
+
+// The MCP SDK reports these rejections as plain errors, with no type to match.
+const CLIENT_REJECTION_PREFIXES = [
+  'Rejected inbound request',
+  'Rejected 2025-era request',
+  'Unsupported Media Type',
+];
+
+/** True when the MCP handler reports a request that it rejected for a client fault. */
+export function isClientRejection(error: Error): boolean {
+  return (
+    error instanceof UnsupportedProtocolVersionError ||
+    error instanceof MissingRequiredClientCapabilityError ||
+    CLIENT_REJECTION_PREFIXES.some(prefix => error.message.startsWith(prefix))
+  );
+}
 
 /**
  * Stateless Streamable HTTP transport: every request gets a fresh MCP server,
@@ -38,7 +57,12 @@ export class HttpTransport {
     this.handler = createMcpHandler(ctx => this.createServer(ctx), {
       legacy: 'reject',
       responseMode: 'json',
-      onerror: error => httpLog.error('MCP handler error:', error),
+      onerror: error => {
+        httpLog.error('MCP handler error:', error);
+        if (!isClientRejection(error)) {
+          reportError(error, { component: 'mcp-handler' });
+        }
+      },
     });
     this.nodeHandler = toNodeHandler(
       {
@@ -56,7 +80,13 @@ export class HttpTransport {
           return response;
         },
       },
-      { onerror: error => httpLog.error('MCP request failed:', error) }
+      {
+        // The adapter answers 500 for each error that it reports here.
+        onerror: error => {
+          httpLog.error('MCP request failed:', error);
+          reportError(error, { component: 'mcp-handler' });
+        },
+      }
     );
   }
 
@@ -102,9 +132,21 @@ export class HttpTransport {
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
+    // The transport passes client faults here too: only the errors of a 5xx response are server faults.
+    const errors: Error[] = [];
+    server.server.onerror = (error): void => {
+      errors.push(error);
+    };
     await server.connect(transport);
     try {
-      return await transport.handleRequest(request, options);
+      const response = await transport.handleRequest(request, options);
+      if (response.status >= 500) {
+        for (const error of errors) {
+          httpLog.error('MCP legacy transport error:', error);
+          reportError(error, { component: 'mcp-handler' });
+        }
+      }
+      return response;
     } finally {
       // A cleanup failure must not replace the request's outcome.
       await server.close().catch(error => httpLog.error('Error closing legacy server:', error));
