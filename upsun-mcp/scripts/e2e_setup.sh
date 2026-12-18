@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the fixture project of the e2e suite: a minimal deployed app with a backup.
+# Creates the fixture project of the e2e suite: a minimal deployed app with a backup and basic auth.
 # Staging accounts are reset every week, so run it again when the fixture is gone.
 set -euo pipefail
 
@@ -41,5 +41,8 @@ git -C "$app_dir" -c user.name=mcp-e2e -c user.email=mcp-e2e@example.invalid \
 
 (cd "$app_dir" && "$cli" push main --target main --project "$project_id" --wait --yes)
 "$cli" backup:create --project "$project_id" --environment main --wait --yes
+# The read-tool cases check that no tool sends this password; it must match FIXTURE_BASIC_AUTH.
+"$cli" environment:http-access --project "$project_id" --environment main \
+  --auth mcp-e2e:mcp-e2e-redaction-check --enabled 1 --wait --yes
 
 echo "export MCP_E2E_PROJECT=$project_id"

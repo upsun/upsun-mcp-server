@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
 import { handleLogs, handleObservabilityRead } from './observability.js';
+import { FIXTURE_BASIC_AUTH } from '../../shared/readTools.js';
 
 /**
  * Seed data, shaped like real API responses. IDs have their real formats and lengths, so that
@@ -49,7 +50,7 @@ class Reply {
 }
 
 /** Returns the response body (200), a Reply, or a falsy value (404). */
-type Handler = (match: RegExpMatchArray) => unknown;
+type Handler = (match: RegExpMatchArray, query: URLSearchParams) => unknown;
 
 // The project API's generic views: actions and updates answer 200 "OK", creations 201
 // "created", deletions 200 "deleted", with the activities they start.
@@ -129,8 +130,8 @@ export class MockApi {
       ['GET', new RegExp(`^${p}/environments$`), () => [environment()]],
       ['GET', new RegExp(`^${e}$`), () => environment()],
       ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment()],
-      ['GET', new RegExp(`^${p}/activities$`), () => [activity()]],
-      ['GET', new RegExp(`^${e}/activities$`), () => [activity()]],
+      ['GET', new RegExp(`^${p}/activities$`), (_m, query) => activityList(query)],
+      ['GET', new RegExp(`^${e}/activities$`), (_m, query) => activityList(query)],
       ['GET', new RegExp(`^${p}/activities/([^/]+)$`), m => m[2] === SEED.activityId && activity()],
       ['GET', new RegExp(`^${e}/backups$`), () => [backup()]],
       ['GET', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && backup()],
@@ -345,7 +346,7 @@ export class MockApi {
     for (const [routeMethod, pattern, handler] of this.routes()) {
       const match = path.match(pattern);
       if (method === routeMethod && match) {
-        const body = handler(match);
+        const body = handler(match, new URL(req.url ?? '/', this.url).searchParams);
         if (!body) {
           return notFound(res);
         }
@@ -470,6 +471,15 @@ function project(): object {
   };
 }
 
+// As the API sends it: the password in clear text on the environment and the deployment.
+const httpAccess = (password: string): object => ({
+  is_enabled: true,
+  addresses: [],
+  basic_auth: { [FIXTURE_BASIC_AUTH.user]: password },
+});
+// The deployed routes hold a SHA-512 crypt hash of the password.
+const ROUTE_HTTP_ACCESS = httpAccess('$6$mcpe2esalt$cryptHashOfThePassword');
+
 function environment(): object {
   return {
     id: SEED.environmentName,
@@ -484,6 +494,7 @@ function environment(): object {
     has_code: true,
     resources_overrides: {},
     head_commit: '0123456789abcdef0123456789abcdef01234567',
+    http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     created_at: API_TIME,
     updated_at: API_TIME,
   };
@@ -497,6 +508,7 @@ function deployment(): object {
     deployment_target: 'local',
     enable_smtp: true,
     restrict_robots: true,
+    http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     variables: [],
     access: [],
     tasks: {},
@@ -518,6 +530,7 @@ function deployment(): object {
         original_url: 'https://{default}/',
         cache: { enabled: true, default_ttl: 0, cookies: ['*'], headers: ['Accept'] },
         ssi: { enabled: false },
+        http_access: ROUTE_HTTP_ACCESS,
       },
       [SEED.primaryRoute.replace('https://', 'https://www.')]: {
         primary: false,
@@ -529,6 +542,7 @@ function deployment(): object {
         to: SEED.primaryRoute,
         original_url: 'https://www.{default}/',
         redirects: { expires: '-1s', paths: {} },
+        http_access: ROUTE_HTTP_ACCESS,
       },
     },
     created_at: API_TIME,
@@ -560,6 +574,28 @@ function activity(): object {
     started_at: API_TIME,
     completed_at: API_TIME,
   };
+}
+
+// As the API sends it: the payload environment has no http_access, and deployment is an ID.
+function httpAccessActivity(): object {
+  return {
+    ...activity(),
+    id: 'hk7xq2n4mfp6b',
+    type: 'environment.update.http_access',
+    description:
+      '<user>Mock User</user> updated the HTTP access of <environment>Main</environment>',
+    text: 'Mock User updated the HTTP access of Main',
+    payload: {
+      environment: { id: SEED.environmentName, name: SEED.environmentName, status: 'active' },
+      deployment: '8872fb50e47e4e840de15dd20fbb0c6185eca937',
+    },
+  };
+}
+
+function activityList(query: URLSearchParams): object[] {
+  const types = query.getAll('type');
+  const all = [activity(), httpAccessActivity()] as { type: string }[];
+  return types.length ? all.filter(a => types.includes(a.type)) : all;
 }
 
 function backup(): object {
