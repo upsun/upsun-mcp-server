@@ -106,6 +106,8 @@ jobs:
       with:
         lcov-file: ./upsun-mcp/coverage/lcov.info
         github-token: ${{ secrets.GITHUB_TOKEN }}
+        # The action deletes any comment, by any author, that holds the title and "Coverage Report".
+        title: upsun-mcp unit test coverage
         delete-old-comments: true
         
     - name: Archive coverage artifacts
