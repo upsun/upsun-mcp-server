@@ -21,19 +21,24 @@ export class SentrySink {
     return `http://public@127.0.0.1:${this.port}/1`;
   }
 
-  /** The error events of all envelopes, in order. */
-  get events(): SentryEvent[] {
+  /** The items of all envelopes, in order. */
+  get items(): { type: string; payload: unknown }[] {
     return this.envelopes.flatMap(envelope => {
       // An envelope is a header line, then pairs of item header and payload lines.
       const lines = envelope.split('\n').filter(Boolean);
-      const events: SentryEvent[] = [];
+      const items: { type: string; payload: unknown }[] = [];
       for (let i = 1; i + 1 < lines.length; i += 2) {
-        if (JSON.parse(lines[i]).type === 'event') {
-          events.push(JSON.parse(lines[i + 1]));
-        }
+        items.push({ type: JSON.parse(lines[i]).type, payload: JSON.parse(lines[i + 1]) });
       }
-      return events;
+      return items;
     });
+  }
+
+  /** The error events of all envelopes, in order. */
+  get events(): SentryEvent[] {
+    return this.items
+      .filter(item => item.type === 'event')
+      .map(item => item.payload as SentryEvent);
   }
 
   async start(): Promise<void> {
