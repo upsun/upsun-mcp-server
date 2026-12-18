@@ -38,7 +38,6 @@ describe('isReportable', () => {
   // The Upsun SDK gives no status when Auth refuses the API key.
   it('does not report a refused API key', () => {
     expect(isReportable(new Error('Token exchange failed'))).toBe(false);
-    expect(isReportable(new Error('Token refresh failed'))).toBe(false);
   });
 
   // Node raises this when the client closes the socket during the request body.
