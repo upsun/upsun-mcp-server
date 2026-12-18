@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 env:
   # Define the primary Node.js version for release, build, coverage uploads and badge generation
@@ -47,6 +45,10 @@ jobs:
   test:
     name: Test and Coverage
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     
     strategy:
       matrix:
@@ -95,7 +97,11 @@ jobs:
         flag-name: Unit
         
     - name: Comment PR with coverage
-      if: matrix.node-version == env.PRIMARY_NODE_VERSION && github.event_name == 'pull_request'
+      # A fork pull request gets a read-only token, so the comment API calls would fail.
+      if: >-
+        matrix.node-version == env.PRIMARY_NODE_VERSION &&
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository
       uses: romeovs/lcov-reporter-action@v0.4.0
       with:
         lcov-file: ./upsun-mcp/coverage/lcov.info
