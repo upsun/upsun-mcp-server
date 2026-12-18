@@ -121,6 +121,8 @@ export function initSentry(): void {
     ],
     // With no targets, the SDK adds sentry-trace and baggage headers to every outgoing request.
     tracePropagationTargets: [],
+    // Breadcrumbs would carry the console output of every library to Sentry.
+    maxBreadcrumbs: 0,
     dataCollection: DATA_COLLECTION,
     beforeSend: scrubEvent,
   });

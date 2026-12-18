@@ -34,6 +34,8 @@ describe('Sentry error reports', () => {
     // The token and the API response body stay on the server.
     expect(sink.envelopes.join('\n')).not.toContain(h.token);
     expect(sink.envelopes.join('\n')).not.toContain('Mock fault');
+    // The MCP SDK writes a console warning on each request: a breadcrumb would carry it.
+    expect(event.breadcrumbs).toBeUndefined();
   });
 
   it('sends one event for an upstream 500 in a tool with metrics', async () => {
