@@ -24,7 +24,9 @@ describe('Sentry error reports', () => {
     h.api.faults.set(projectPath, 500);
     await h.session.callError('info-project', { project_id: SEED.projectId });
 
-    const [event] = await sink.waitForEvents(1);
+    const events = await sink.settledEvents(1);
+    expect(events).toHaveLength(1);
+    const [event] = events;
     expect(event.tags).toMatchObject({ tool: 'info-project' });
     expect(event.environment).toBe('development');
     expect(event.exception?.values?.at(-1)?.value).toBe('HTTP 500 Internal Server Error');
@@ -37,7 +39,9 @@ describe('Sentry error reports', () => {
     h.api.faults.set(`/organizations/${SEED.organizationId}/projects`, 500);
     await h.session.callError('list-project', { organization_id: SEED.organizationId });
 
-    const [event] = await sink.waitForEvents(1);
+    const events = await sink.settledEvents(1);
+    expect(events).toHaveLength(1);
+    const [event] = events;
     expect(event.tags).toMatchObject({ tool: 'list-project' });
   });
 
@@ -49,7 +53,9 @@ describe('Sentry error reports', () => {
       const token = await h.api.sign(server.mcpUrl);
       expect((await postInitialize(server.mcpUrl, `Bearer ${token}`)).status).toBe(500);
 
-      const [event] = await sink.waitForEvents(1);
+      const events = await sink.settledEvents(1);
+      expect(events).toHaveLength(1);
+      const [event] = events;
       expect(event.tags).toMatchObject({ component: 'auth' });
     } finally {
       await server.stop();
@@ -97,10 +103,9 @@ describe('Sentry error reports', () => {
     h.api.faults.set(environmentsPath, 500);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 
-    await sink.waitForEvents(1);
-    // Wait for a late event of the rejected requests.
-    await new Promise(resolve => setTimeout(resolve, 500));
-    expect(sink.events.map(event => event.tags?.tool)).toEqual(['list-environment']);
+    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
+      'list-environment',
+    ]);
   });
 
   // The 404 call comes first: if it sent an event, the sink would get it before the 500 event.
@@ -110,9 +115,8 @@ describe('Sentry error reports', () => {
     h.api.faults.set(environmentsPath, 500);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 
-    await sink.waitForEvents(1);
-    // Wait for a late event of the 404 call.
-    await new Promise(resolve => setTimeout(resolve, 500));
-    expect(sink.events.map(event => event.tags?.tool)).toEqual(['list-environment']);
+    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
+      'list-environment',
+    ]);
   });
 });
