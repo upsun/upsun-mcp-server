@@ -166,6 +166,13 @@ const CASES: ToolCase[] = [
 
   { tool: 'list-activity', args: f => ({ project_id: f.projectId }) },
   {
+    // The API leaves http_access out of the activity payload: no redaction is needed.
+    name: 'list-activity of the basic auth change',
+    tool: 'list-activity',
+    args: f => ({ ...env(f), type: ['environment.update.http_access'], full: true }),
+    check: hidesBasicAuth,
+  },
+  {
     name: 'list-activity of one environment with a type filter and a count',
     tool: 'list-activity',
     args: f => ({ ...env(f), type: ['environment.push'], count: 2 }),
