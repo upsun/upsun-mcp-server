@@ -990,22 +990,29 @@ describe('Blackfire profile Command Module', () => {
         res.end();
       };
       await expect(safe()).rejects.toThrow(
-        `${origin()} answered with a redirect to ${origin()}. Profile the final URL.`
+        new Error(
+          `${origin()} answered with a redirect to ${origin()}/login. Profile the final URL.`
+        )
       );
       expect(targetRequests).toHaveLength(1);
     });
 
-    it('a redirect names neither the path of a relative location nor the path of the url', async () => {
-      handler = (_req, res) => {
-        res.writeHead(302, { Location: '?token=app-token' });
-        res.end();
-      };
-      await expect(safe({ url: url('/reset/secret-path') })).rejects.toThrow(
-        new RegExp(
-          `^${origin().replace(/[.]/g, '\\.')} answered with a redirect to ${origin().replace(/[.]/g, '\\.')}\\. Profile the final URL\\.$`
-        )
-      );
-    });
+    // The url path stays out of errors: a location of only a query must not repeat it.
+    it.each(['?token=app-token', '#top'])(
+      'a redirect to %s does not name the path of the url',
+      async location => {
+        handler = (_req, res) => {
+          res.writeHead(302, { Location: location });
+          res.end();
+        };
+        await expect(safe({ url: url('/reset/secret-path') })).rejects.toThrow(
+          new Error(
+            `${origin()} answered with a redirect to the same path with another query or ` +
+              'fragment. Profile the final URL.'
+          )
+        );
+      }
+    );
 
     it('a redirect to an invalid location', async () => {
       handler = (_req, res) => {
@@ -1047,7 +1054,7 @@ describe('Blackfire profile Command Module', () => {
       await new Promise(resolve => closed.close(resolve));
       routes = { [`http://${HOST}:${closedPort}/`]: {} };
       await expect(safe({ url: `http://${HOST}:${closedPort}/` })).rejects.toThrow(
-        `http://${HOST}:${closedPort} could not be reached: ECONNREFUSED.`
+        new Error(`http://${HOST}:${closedPort} could not be reached: ECONNREFUSED.`)
       );
     });
 
@@ -1076,10 +1083,7 @@ describe('Blackfire profile Command Module', () => {
       routes = { [`https://${HOST}:${port}/`]: {} };
       const target = `https://${HOST}:${port}`;
       await expect(safe({ url: `${target}/` })).rejects.toThrow(
-        new RegExp(
-          `^${target.replace(/[.]/g, '\\.')} could not be reached: [A-Z_]+\\. The request can have ` +
-            `reached the app\\. Read its profile ${SIG_UUID} `
-        )
+        new RegExp(`^${target.replace(/[.]/g, '\\.')} could not be reached: [A-Z_]+\\.$`)
       );
     });
   });

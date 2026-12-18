@@ -78,7 +78,7 @@ export const timing = {
 
 const CANCELLED = 'The call was cancelled.';
 
-/** An error of `sendPinned` before it sent anything. */
+/** An error of `sendPinned` before the connection to the server was open: nothing reached it. */
 class NotSentError extends Error {}
 
 /** The end of the call: its time limit and the cancellation by the client. */
@@ -321,13 +321,21 @@ async function requestSignature(
   return signature as unknown as BlackfireSignature;
 }
 
-/** The origin of a redirect location, for an error message: its path and query can hold secrets. */
-function locationOrigin(raw: string, base: URL): string {
+/**
+ * A redirect location without its query and fragment, which can hold secrets, for an error
+ * message. A location without a path of its own does not repeat the path of the url.
+ */
+function describeLocation(raw: string, base: URL): string {
+  let url;
   try {
-    return new URL(raw, base).origin;
+    url = new URL(raw, base);
   } catch {
     return 'an invalid location';
   }
+  if (raw.startsWith('?') || raw.startsWith('#')) {
+    return 'the same path with another query or fragment';
+  }
+  return `${url.origin}${url.pathname}`;
 }
 
 /** Reads the response headers of the profiled request, and returns its HTTP status. */
@@ -352,7 +360,7 @@ function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders):
       );
     }
     throw new Error(
-      `${url.origin} answered with a redirect to ${locationOrigin(headers.location, url)}. ` +
+      `${url.origin} answered with a redirect to ${describeLocation(headers.location, url)}. ` +
         'Profile the final URL.'
     );
   }
@@ -449,12 +457,19 @@ function sendPinned(
       }
     );
     // The time limit also bounds a body that never ends: it is cut at the limit.
+    // Before the TCP connection, or the TLS handshake for https, is complete, nothing was sent.
+    let connected = false;
+    request.on('socket', socket =>
+      socket.once(secure ? 'secureConnect' : 'connect', () => (connected = true))
+    );
+    const fail = (message: string): void =>
+      settle(() => reject(connected ? new Error(message) : new NotSentError(message)));
     const timer = setTimeout(() => {
-      settle(() => reject(new Error(`${label} did not answer before the time limit of 45 s.`)));
+      fail(`${label} did not answer before the time limit of 45 s.`);
       request.destroy();
     }, remainingMs);
     const onCancel = (): void => {
-      settle(() => reject(new Error(CANCELLED)));
+      fail(CANCELLED);
       request.destroy();
     };
     limit.signal?.addEventListener('abort', onCancel, { once: true });
@@ -463,9 +478,7 @@ function sendPinned(
       limit.signal?.removeEventListener('abort', onCancel);
     });
     request.on('error', (error: NodeJS.ErrnoException) => {
-      settle(() =>
-        reject(new Error(`${label} could not be reached: ${error.code ?? error.message}.`))
-      );
+      fail(`${label} could not be reached: ${error.code ?? error.message}.`);
     });
     request.end(body);
   });
