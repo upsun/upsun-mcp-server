@@ -67,8 +67,10 @@ export function isReportable(error: unknown): boolean {
   if (error instanceof Error && error.message === API_KEY_REJECTION) {
     return false;
   }
+  // The SDK throws a ResponseError with no response when a middleware returns none: a server fault.
   if (error instanceof ResponseError) {
-    return error.response.status >= 500;
+    const status = (error.response as Response | undefined)?.status;
+    return status === undefined || status >= 500;
   }
   const status = httpStatus(error);
   return status === undefined || status >= 500;

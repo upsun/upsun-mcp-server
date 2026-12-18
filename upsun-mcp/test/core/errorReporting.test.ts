@@ -23,6 +23,10 @@ describe('isReportable', () => {
     expect(isReportable(upstreamError(502))).toBe(true);
   });
 
+  it('reports an upstream error with no response', () => {
+    expect(isReportable(new ResponseError(undefined as any, 'HTTP undefined Error'))).toBe(true);
+  });
+
   it('does not report an upstream 4xx', () => {
     expect(isReportable(upstreamError(404))).toBe(false);
   });
