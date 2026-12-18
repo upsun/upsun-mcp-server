@@ -1,7 +1,7 @@
 import { connect } from 'node:net';
 import { useHarness } from './helpers/harness.js';
 import { SEED } from './helpers/mockApi.js';
-import { postInitialize } from '../shared/mcp.js';
+import { McpSession, postInitialize } from '../shared/mcp.js';
 import { ServerProcess } from './helpers/server.js';
 import { SentrySink } from './helpers/sentrySink.js';
 
@@ -153,6 +153,25 @@ describe('Sentry error reports', () => {
     await new Promise(resolve => setTimeout(resolve, 100));
     socket.destroy();
     await closed;
+    h.api.faults.set(environmentsPath, 500);
+    await h.session.callError('list-environment', { project_id: SEED.projectId });
+
+    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
+      'list-environment',
+    ]);
+  });
+
+  it('sends no event for an API key that Upsun Auth refuses', async () => {
+    const session = await McpSession.open(h.server.mcpUrl, undefined, {
+      'upsun-api-token': 'unknown-api-token',
+    });
+    try {
+      expect(await session.callError('info-project', { project_id: SEED.projectId })).toContain(
+        'Token exchange failed'
+      );
+    } finally {
+      await session.close();
+    }
     h.api.faults.set(environmentsPath, 500);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 

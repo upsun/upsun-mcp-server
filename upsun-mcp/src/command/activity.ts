@@ -116,12 +116,18 @@ class ActivityLogApi extends BaseAPI {
  * Returns the message of a JSON-lines log record, or null for the final seal record.
  */
 function parseLogRecord(line: string): string | null {
-  const record = JSON.parse(line) as ActivityLogRecord;
+  // The line holds the customer's build output: no error message or cause quotes it.
+  let record: ActivityLogRecord;
+  try {
+    record = JSON.parse(line) as ActivityLogRecord;
+  } catch {
+    throw new Error('Activity log record is not JSON');
+  }
   if (record.seal) {
     return null;
   }
   if (typeof record.data?.message !== 'string') {
-    throw new Error(`Unexpected activity log record: ${line}`);
+    throw new Error('Unexpected activity log record: no data.message');
   }
   return record.data.message;
 }
