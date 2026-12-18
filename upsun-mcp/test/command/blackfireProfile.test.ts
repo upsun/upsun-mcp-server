@@ -75,6 +75,12 @@ const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+/** A reply that never comes: it fails when the request signal aborts. */
+const hangUntilAborted = (init?: RequestInit): Promise<Response> =>
+  new Promise((_, reject) =>
+    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))
+  );
+
 const finished = (): Response =>
   json({ profile: { status_name: 'finished', _links: { graph_url: { href: GRAPH_URL } } } });
 
@@ -107,7 +113,7 @@ describe('Blackfire profile Command Module', () => {
   >;
   let configs: Record<string, any>;
   let sdkFetch: jest.Mock<(input: string, init?: RequestInit) => Promise<Response>>;
-  let profileReplies: (() => Response)[];
+  let profileReplies: ((init?: RequestInit) => Response | Promise<Response>)[];
   let integrationsList: unknown;
   let integration: unknown;
   let routes: Record<string, unknown>;
@@ -191,7 +197,7 @@ describe('Blackfire profile Command Module', () => {
     };
     profileReplies = [finished];
 
-    sdkFetch = jest.fn(async (input: string) => {
+    sdkFetch = jest.fn(async (input: string, init?: RequestInit) => {
       const path = new URL(input).pathname;
       if (path === `/projects/${P}/integrations`) {
         return json(integrationsList);
@@ -203,7 +209,7 @@ describe('Blackfire profile Command Module', () => {
         path === `/projects/${P}/environments/${ENV}/observability/profiles/${SIG_UUID}/profile`
       ) {
         const reply = profileReplies.length > 1 ? profileReplies.shift()! : profileReplies[0];
-        return reply();
+        return reply(init);
       }
       return json({ message: 'Not Found' }, 404);
     });
@@ -526,6 +532,25 @@ describe('Blackfire profile Command Module', () => {
       };
       expect(parsedText(await safe()).status).toBe('pending');
       expect(sleep.mock.calls).toEqual([[500]]);
+    });
+
+    it('returns pending when a poll request does not answer before the time limit', async () => {
+      timing.callTimeoutMs = 600;
+      profileReplies = [init => hangUntilAborted(init)];
+      expect(parsedText(await safe()).status).toBe('pending');
+      expect(sleep.mock.calls).toEqual([[500]]);
+    });
+
+    it('stops a poll request when the client cancels the call', async () => {
+      const controller = new AbortController();
+      profileReplies = [
+        init => {
+          const reply = hangUntilAborted(init);
+          controller.abort();
+          return reply;
+        },
+      ];
+      await expect(safe({}, controller.signal)).rejects.toThrow('The call was cancelled.');
     });
 
     it('stops at the next poll when the client cancels the call', async () => {

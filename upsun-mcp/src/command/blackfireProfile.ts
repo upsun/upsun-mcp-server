@@ -470,8 +470,9 @@ function sendPinned(
 type PollResult = { status: 'finished'; graphUrl?: string } | { status: 'pending' };
 
 /**
- * Polls the profile until it is finished, or returns "pending" when the next wait passes the
- * time limit of the call. A finished profile gives the URL of its graph page in Blackfire.
+ * Polls the profile until it is finished, or returns "pending" when the next wait or a poll
+ * request passes the time limit of the call. A finished profile gives the URL of its graph page
+ * in Blackfire.
  */
 async function pollProfile(
   adapter: McpAdapter,
@@ -481,23 +482,27 @@ async function pollProfile(
   limit: CallLimit
 ): Promise<PollResult> {
   const api = new BlackfireProfilingApi(adapter.client.apiConfig);
-  for (let wait = 500; timing.now() + wait <= limit.deadline; wait += 500) {
+  for (let wait = 500; timing.now() + wait < limit.deadline; wait += 500) {
     await timing.sleep(wait);
     checkCancelled(limit);
+    const timeout = AbortSignal.timeout(Math.max(limit.deadline - timing.now(), 1));
     let statusName: unknown;
     let graphUrl: unknown;
     try {
-      const response = await api.blackfireProfileProfileRaw({
-        projectId,
-        environmentId: environmentName,
-        uuid,
-      });
+      const response = await api.blackfireProfileProfileRaw(
+        { projectId, environmentId: environmentName, uuid },
+        { signal: limit.signal ? AbortSignal.any([limit.signal, timeout]) : timeout }
+      );
       const body: unknown = await response.raw.json();
       const profile = isObject(body) && isObject(body.profile) ? body.profile : {};
       statusName = profile.status_name;
       const links = isObject(profile._links) ? profile._links : {};
       graphUrl = isObject(links.graph_url) ? links.graph_url.href : undefined;
     } catch (error) {
+      checkCancelled(limit);
+      if (timeout.aborted) {
+        break;
+      }
       if (!(error instanceof ResponseError)) {
         throw error;
       }
