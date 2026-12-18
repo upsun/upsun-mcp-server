@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { Deployment } from 'upsun-sdk-node';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { createLogger } from '../core/logger.js';
+import { BASIC_AUTH_NOTE, redactBasicAuth } from '../core/redact.js';
 
 const log = createLogger('MCP:Tool:route-commands');
 
@@ -55,7 +56,8 @@ export function registerRoute(adapter: McpAdapter): void {
       annotations: { readOnlyHint: true },
       description:
         'Get a route of the current deployment of an environment on upsun project. ' +
-        'Without route_id, get the primary route.',
+        'Without route_id, get the primary route. ' +
+        BASIC_AUTH_NOTE,
       inputSchema: {
         project_id: Schema.projectId(),
         environment_name: Schema.environmentName(),
@@ -97,7 +99,7 @@ export function registerRoute(adapter: McpAdapter): void {
       }
 
       const [url, route] = match;
-      return Response.json({ url, ...route });
+      return Response.json(redactBasicAuth({ url, ...route }));
     })
   );
 
@@ -106,7 +108,8 @@ export function registerRoute(adapter: McpAdapter): void {
     {
       annotations: { readOnlyHint: true },
       description:
-        'List the routes of the current deployment of an environment on upsun project, keyed by route URL',
+        'List the routes of the current deployment of an environment on upsun project, keyed by route URL. ' +
+        BASIC_AUTH_NOTE,
       inputSchema: {
         project_id: Schema.projectId(),
         environment_name: Schema.environmentName(),
@@ -116,7 +119,7 @@ export function registerRoute(adapter: McpAdapter): void {
       log.debug(`List Routes in Environment: ${environment_name} of Project: ${project_id}`);
       const routes = await deployedRoutes(adapter, project_id, environment_name);
 
-      return Response.json(routes);
+      return Response.json(redactBasicAuth(routes));
     })
   );
 }

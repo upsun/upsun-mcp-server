@@ -3,6 +3,7 @@ import { McpAdapter } from '../../src/core/adapter.js';
 import { registerRoute } from '../../src/command/route.js';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
+import { REDACTED } from '../../src/core/redact.js';
 
 const mockLogger = {
   debug: jest.fn(),
@@ -52,6 +53,14 @@ const mockAdapter: McpAdapter = {
 } as any;
 
 const parse = (result: any) => JSON.parse(result.content[0].text);
+
+// SDK 0.10 keeps the http_access of a deployed route; the API sends a crypt hash as the password.
+const withRouteBasicAuth = {
+  'https://www.example.com/': {
+    ...deployedRoutes['https://www.example.com/'],
+    httpAccess: { isEnabled: true, addresses: [], basicAuth: { alice: '$6$salt$alice-hash' } },
+  },
+};
 
 describe('Route Command Module', () => {
   let toolCallbacks: Record<string, any> = {};
@@ -185,6 +194,18 @@ describe('Route Command Module', () => {
       ).rejects.toThrow('No primary route in Environment: main');
     });
 
+    it('redacts the basic auth passwords of the route and keeps the user names', async () => {
+      mockEnvironmentsApi.getDeployment.mockResolvedValue({ routes: withRouteBasicAuth });
+
+      const result = await toolCallbacks['get-route']({
+        project_id: 'test-project-1',
+        environment_name: 'main',
+      });
+
+      expect(result.content[0].text).not.toContain('alice-hash');
+      expect(parse(result).httpAccess.basicAuth).toEqual({ alice: REDACTED });
+    });
+
     it('propagates deployment errors', async () => {
       mockEnvironmentsApi.getDeployment.mockRejectedValue(new Error('Environment not found'));
 
@@ -207,6 +228,20 @@ describe('Route Command Module', () => {
         'current'
       );
       expect(parse(result)).toEqual(deployedRoutes);
+    });
+
+    it('redacts the basic auth passwords of each route and keeps the user names', async () => {
+      mockEnvironmentsApi.getDeployment.mockResolvedValue({ routes: withRouteBasicAuth });
+
+      const result = await toolCallbacks['list-route']({
+        project_id: 'test-project-1',
+        environment_name: 'main',
+      });
+
+      expect(result.content[0].text).not.toContain('alice-hash');
+      expect(parse(result)['https://www.example.com/'].httpAccess.basicAuth).toEqual({
+        alice: REDACTED,
+      });
     });
 
     it('propagates deployment errors', async () => {

@@ -128,7 +128,7 @@ const CASES: ToolCase[] = [
     needs: 'primaryRoute',
     check: (text, f) => expect(text).toContain(f.primaryRoute),
   },
-  { tool: 'get-environment-deployment', args: env, check: hidesBasicAuth },
+  { tool: 'get-environment-deployment', args: env, check: redactsBasicAuth },
   {
     name: 'get-environment-deployment with full',
     tool: 'get-environment-deployment',
@@ -140,7 +140,10 @@ const CASES: ToolCase[] = [
     tool: 'list-route',
     args: env,
     needs: 'primaryRoute',
-    check: (text, f) => expect(Object.keys(json(text) as object)).toContain(f.primaryRoute),
+    check: (text, f) => {
+      expect(Object.keys(json(text) as object)).toContain(f.primaryRoute);
+      redactsBasicAuth(text);
+    },
   },
   {
     // AI-233: route_id is optional and selects the primary route.
@@ -148,7 +151,10 @@ const CASES: ToolCase[] = [
     tool: 'get-route',
     args: env,
     needs: 'primaryRoute',
-    check: (text, f) => expect(json(text)).toMatchObject({ url: f.primaryRoute, primary: true }),
+    check: (text, f) => {
+      expect(json(text)).toMatchObject({ url: f.primaryRoute, primary: true });
+      redactsBasicAuth(text);
+    },
   },
   {
     name: 'get-route with a route URL',
