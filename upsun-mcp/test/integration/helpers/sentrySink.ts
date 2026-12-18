@@ -66,4 +66,11 @@ export class SentrySink {
     }
     return this.events;
   }
+
+  /** Waits for `count` events, then a little more, so that a late or duplicate event is in the result. */
+  async settledEvents(count: number): Promise<SentryEvent[]> {
+    await this.waitForEvents(count);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return this.events;
+  }
 }
