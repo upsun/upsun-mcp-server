@@ -35,6 +35,12 @@ describe('isReportable', () => {
     expect(isReportable(new FetchError(new Error('ECONNRESET')))).toBe(true);
   });
 
+  // The Upsun SDK gives no status when Auth refuses the API key.
+  it('does not report a refused API key', () => {
+    expect(isReportable(new Error('Token exchange failed'))).toBe(false);
+    expect(isReportable(new Error('Token refresh failed'))).toBe(false);
+  });
+
   // Node raises this when the client closes the socket during the request body.
   it('does not report a client abort', () => {
     expect(isReportable(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }))).toBe(false);
