@@ -4,6 +4,7 @@ import { withSpanAsync, addSpanAttribute, addSpanEvent } from './telemetry.js';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { requestContext } from './requestContext.js';
 import { createLogger } from './logger.js';
+import { reportError } from './errorReporting.js';
 
 const log = createLogger('MCP:ToolWrapper');
 
@@ -449,6 +450,7 @@ export class ToolWrapper {
           if (forwarded) {
             return forwarded;
           }
+          reportError(error, { tool: toolName });
           // Error is automatically recorded by withSpanAsync
           addSpanEvent('tool.execution.failed', {
             tool: toolName,
@@ -532,6 +534,7 @@ export class ToolWrapper {
           if (forwarded) {
             return forwarded;
           }
+          reportError(error, { tool: toolName });
           addSpanEvent('tool.execution.failed', {
             tool: toolName,
             error: (error as Error).message,

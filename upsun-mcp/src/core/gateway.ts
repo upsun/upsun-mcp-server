@@ -14,6 +14,7 @@ import { oauth2Config } from './config.js';
 import { createLogger } from './logger.js';
 import { HttpTransport } from './transport/http.js';
 import { addSpanEvent } from './telemetry.js';
+import { flushSentry } from './errorReporting.js';
 
 /** HTTP path for MCP streamable transport endpoint */
 const HTTP_MCP_PATH = '/mcp';
@@ -129,13 +130,16 @@ export class GatewayServer<A extends McpAdapter> {
 
     // Registering these overrides Node's default crash, so exit explicitly rather
     // than keep serving on corrupted state. Upsun's supervisor restarts the process.
-    process.on('uncaughtException', error => {
+    // Sentry's own handlers run first and queue the event; flush it before the exit.
+    process.on('uncaughtException', async error => {
       coreLog.error('Uncaught Exception:', error);
+      await flushSentry(2000);
       process.exit(1);
     });
 
-    process.on('unhandledRejection', (reason, promise) => {
+    process.on('unhandledRejection', async (reason, promise) => {
       coreLog.error('Unhandled Rejection at:', promise, 'reason:', reason);
+      await flushSentry(2000);
       process.exit(1);
     });
   }

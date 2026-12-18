@@ -18,6 +18,7 @@ import { extractMode, isApiKeyAuth } from '../authentication.js';
 import type { McpAuthInfo } from '../authentication.js';
 import { GatewayServer } from '../gateway.js';
 import { requestContext } from '../requestContext.js';
+import { reportError } from '../errorReporting.js';
 
 const httpLog = createLogger('Web:HTTP');
 
@@ -38,7 +39,10 @@ export class HttpTransport {
     this.handler = createMcpHandler(ctx => this.createServer(ctx), {
       legacy: 'reject',
       responseMode: 'json',
-      onerror: error => httpLog.error('MCP handler error:', error),
+      onerror: error => {
+        httpLog.error('MCP handler error:', error);
+        reportError(error, { component: 'mcp-handler' });
+      },
     });
     this.nodeHandler = toNodeHandler(
       {
@@ -56,7 +60,12 @@ export class HttpTransport {
           return response;
         },
       },
-      { onerror: error => httpLog.error('MCP request failed:', error) }
+      {
+        onerror: error => {
+          httpLog.error('MCP request failed:', error);
+          reportError(error, { component: 'mcp-handler' });
+        },
+      }
     );
   }
 
