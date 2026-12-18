@@ -56,6 +56,8 @@ You don't need to install or run anything locally unless you're developing or cu
 - **list-environment-profiles**: List the Blackfire profiles of an environment, with `blackfire_url`. Use `page` and `pages` to get the next page.
 - **get-environment-profile-recommendations**: Get the Blackfire recommendations of an environment, each with its `profile_uuid`
 - **get-environment-profile**: Get one Blackfire profile: its summary, call graph, timeline or subprofiles
+- **create-blackfire-profile**: Create a Blackfire profile of one `GET` or `HEAD` request to a route of an environment, as `blackfire curl` does. Returns the profile `uuid` for `get-environment-profile`. Each call counts in the daily profile quota of the environment owner.
+- **create-blackfire-profile-unsafe**: The same for one `POST`, `PUT`, `PATCH` or `DELETE` request, with an optional body. Only with `enable-write`.
 - **list-continuous-profiling-apps**: List the applications that send continuous profiling data, with their profile types
 - **get-continuous-profiling-filters**: Get the filter values of the continuous profiling data of an application
 - **get-continuous-profiling-timeline**: Get the continuous profiling timeline of an application
@@ -885,7 +887,11 @@ with `API_URL` and `OAUTH_URL` pointing at a mock in
 `test/integration/helpers/mockApi.ts`. The mock serves a JWKS and signs ES256
 tokens, so the server verifies them as in production. It also mocks the write
 endpoints, the Observability logs API, and the `api_token` grant for the
-`upsun-api-token` header. They run in CI on every
+`upsun-api-token` header. For the Blackfire profile tools, the server gets
+`BLACKFIRE_URL` pointing at the mock (the signature endpoint) and
+`BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS=true`, so that it can profile a route
+of the mock on `http://127.0.0.1`. Never set that variable in production: it
+lets the tools reach http and private addresses. They run in CI on every
 pull request. Set `MCP_INTEGRATION_LOG_LEVEL=DEBUG` to print the server's logs.
 
 ### End-to-end tests

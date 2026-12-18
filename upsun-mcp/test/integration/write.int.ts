@@ -1,6 +1,6 @@
 import { useHarness } from './helpers/harness.js';
 import { McpSession } from '../shared/mcp.js';
-import { SEED, type ApiRequest } from './helpers/mockApi.js';
+import { BLACKFIRE_SIGNATURE, SEED, type ApiRequest } from './helpers/mockApi.js';
 
 const h = useHarness({ 'enable-write': 'true' });
 
@@ -150,6 +150,40 @@ const CASES: WriteCase[] = [
     tool: 'delete-sshkey',
     args: { user_id: SEED.userId, key_id: String(SEED.sshKeyId) },
     sends: [{ method: 'DELETE', path: `/users/${SEED.userId}/ssh-keys/${SEED.sshKeyId}` }],
+  },
+  {
+    tool: 'create-blackfire-profile-unsafe',
+    args: {
+      ...env,
+      method: 'POST',
+      title: 'Integration test',
+      body: '{"name":"profiled"}',
+      content_type: 'application/json',
+      // The mock's URL is known once the harness has started.
+      get url() {
+        return `${h.api.url}${SEED.blackfireTargetPath}`;
+      },
+    },
+    sends: [
+      { method: 'GET', path: `${e}/deployments/current` },
+      { method: 'GET', path: `/projects/${P}/integrations` },
+      { method: 'GET', path: `/projects/${P}/integrations/${SEED.blackfireIntegrationId}` },
+      {
+        method: 'POST',
+        path: '/agent-api/v1/signatures',
+        query: '?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120',
+      },
+      {
+        method: 'POST',
+        path: SEED.blackfireTargetPath,
+        body: { name: 'profiled' },
+        blackfireQuery:
+          `${BLACKFIRE_SIGNATURE.query_string}&signature=${BLACKFIRE_SIGNATURE.signature}` +
+          '&aggreg_samples=1&timespan_threshold_ratio=0.10&profile_title=' +
+          '%7B%22blackfire-metadata%22%3A%7B%22title%22%3A%22Integration%20test%22%7D%7D',
+      },
+      { method: 'GET', path: `${e}/observability/profiles/${BLACKFIRE_SIGNATURE.uuid}/profile` },
+    ],
   },
   {
     tool: 'cancel-activity',

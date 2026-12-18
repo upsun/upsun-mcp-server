@@ -135,6 +135,17 @@ export const apiConfig = {
 } as const;
 
 /**
+ * Blackfire configuration, for the create-blackfire-profile tools
+ */
+export const blackfireConfig = {
+  /** Base URL of Blackfire, when the project integration gives none */
+  baseUrl: process.env.BLACKFIRE_URL || 'https://blackfire.io',
+
+  /** Tests only: let the profiled URL and the Blackfire URL use http and private or loopback addresses */
+  allowInsecureTargets: parseBoolean(process.env.BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS, false),
+} as const;
+
+/**
  * OAuth2 configuration
  */
 export const oauth2Config = {
@@ -260,6 +271,10 @@ export function getConfigSummary(): string {
 Configuration:
   API:
     - API URL: ${apiConfig.baseUrl}
+  
+  Blackfire:
+    - Blackfire URL: ${blackfireConfig.baseUrl}
+    - Allow Insecure Targets: ${blackfireConfig.allowInsecureTargets}
   
   OAuth2:
     - Enabled: ${oauth2Config.enabled}

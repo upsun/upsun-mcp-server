@@ -1,7 +1,7 @@
 import { GatewayServer } from './core/gateway.js';
 import { UpsunMcpServer } from './mcpUpsun.js';
 import { initTelemetry, shutdownTelemetry } from './core/telemetry.js';
-import { getConfigSummary, appConfig } from './core/config.js';
+import { getConfigSummary, appConfig, blackfireConfig } from './core/config.js';
 import { createLogger } from './core/logger.js';
 import { createShutdownHandler } from './core/shutdown.js';
 
@@ -14,6 +14,11 @@ await initTelemetry();
 // Log configuration on startup
 log.info('Starting Upsun MCP Server...');
 log.debug(getConfigSummary());
+if (blackfireConfig.allowInsecureTargets) {
+  log.warn(
+    'BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS is on: create-blackfire-profile can reach http and private addresses. Use it in tests only.'
+  );
+}
 
 // Handle graceful shutdown.
 const cleanup = createShutdownHandler(shutdownTelemetry);
