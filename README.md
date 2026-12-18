@@ -969,6 +969,8 @@ The server sends unexpected errors to Sentry when `SENTRY_DSN` is set. Without i
 - Outgoing requests get no `sentry-trace` or `baggage` header.
 - An input error that the caller can fix (`ClientError`), an Upsun API 4xx, an API key that Upsun Auth refuses and a
   client that closes the connection during its request do not go to Sentry.
+- The Upsun SDK gives the same error, with no status, for a refused API key and for an Auth error (429 or 5xx) on the
+  key exchange. So an Auth outage for API-key users shows only in the logs, not in Sentry.
 - On SIGTERM or SIGINT, the server sends the queued Sentry events (2 s limit) before it exits.
 - Sentry gets no tool arguments, request or response bodies, Upsun API error bodies, cookies, user data or tokens.
 - The Sentry environment is `SENTRY_ENVIRONMENT`, else Upsun's `PLATFORM_ENVIRONMENT_TYPE`, else `development`.
