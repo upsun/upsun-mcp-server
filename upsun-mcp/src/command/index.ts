@@ -8,6 +8,7 @@
  * Available command modules:
  * - Activity: Deployment activities and logs
  * - Backup: Backup management and operations
+ * - BlackfireProfile: Blackfire profile of one request to an environment
  * - Certificate: SSL/TLS certificate management
  * - ContinuousProfiling: Continuous profiling applications, filters, timeline and merge
  * - Domain: Custom domain configuration
@@ -25,6 +26,7 @@
 
 export * from './activity.js';
 export * from './backup.js';
+export * from './blackfireProfile.js';
 export * from './certificate.js';
 export * from './continuousProfiling.js';
 export * from './domain.js';

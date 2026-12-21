@@ -1,11 +1,16 @@
 import { generateKeyPair, SignJWT } from 'jose';
-import { DERIVED_BAD_TOKENS, postInitialize } from '../shared/mcp.js';
+import { DERIVED_BAD_TOKENS, McpSession, postInitialize } from '../shared/mcp.js';
 import { describeReadTools } from '../shared/readTools.js';
 import type { E2eConfig } from '../e2e/helpers/config.js';
 import { resolveFixture } from '../e2e/helpers/fixture.js';
 import { useHarness } from './helpers/harness.js';
-import { SEED } from './helpers/mockApi.js';
-import { BLACKFIRE_TRANSACTION, CONPROF_APP, PROFILE_UUID } from './helpers/observability.js';
+import { BLACKFIRE_SIGNATURE, SEED } from './helpers/mockApi.js';
+import {
+  BLACKFIRE_TRANSACTION,
+  CONPROF_APP,
+  PROFILE_GRAPH_URL,
+  PROFILE_UUID,
+} from './helpers/observability.js';
 
 const h = useHarness();
 
@@ -74,6 +79,69 @@ it('list-activity sends the environment, type, count and starts_at to the API', 
   expect(query.get('starts_at')).toBe('2026-12-08T10:00:00+00:00');
 });
 
+it('create-blackfire-profile sends the signed query to the route and returns the profile', async () => {
+  const env = { project_id: SEED.projectId, environment_name: SEED.environmentName };
+  const text = await h.session.callText('create-blackfire-profile', {
+    ...env,
+    method: 'GET',
+    title: 'Integration test',
+    url: `${h.api.url}${SEED.blackfireTargetPath}`,
+  });
+  expect(JSON.parse(text)).toEqual({
+    uuid: PROFILE_UUID,
+    status: 'finished',
+    http_status: 200,
+    blackfire_url: PROFILE_GRAPH_URL,
+    next: {
+      tool: 'get-environment-profile',
+      arguments: { ...env, uuid: PROFILE_UUID, view: 'graph' },
+    },
+  });
+  const request = h.api.requests.filter(r => r.path === SEED.blackfireTargetPath).at(-1);
+  expect(request?.method).toBe('GET');
+  expect(request?.blackfireQuery).toBe(
+    `${BLACKFIRE_SIGNATURE.query_string}&signature=${BLACKFIRE_SIGNATURE.signature}` +
+      '&aggreg_samples=1&timespan_threshold_ratio=0.10&profile_title=' +
+      '%7B%22blackfire-metadata%22%3A%7B%22title%22%3A%22Integration%20test%22%7D%7D'
+  );
+  expect(text).not.toContain(SEED.blackfireServerToken);
+});
+
+// A 2026-07-28 client cancels a call by closing its HTTP request. A 2025-era client sends
+// notifications/cancelled in another request, which a stateless server cannot match to the call.
+it('create-blackfire-profile sends no request to the route when a 2026-07-28 client cancels the call', async () => {
+  h.api.signatureDelayMs = 500;
+  const session = await McpSession.open(h.server.mcpUrl, h.token, {}, true);
+  try {
+    const controller = new AbortController();
+    const call = session.rawCall(
+      'create-blackfire-profile',
+      {
+        project_id: SEED.projectId,
+        environment_name: SEED.environmentName,
+        method: 'GET',
+        url: `${h.api.url}${SEED.blackfireTargetPath}`,
+      },
+      controller.signal
+    );
+    const signatures = (): number =>
+      h.api.requests.filter(r => r.path === '/agent-api/v1/signatures').length;
+    const before = signatures();
+    const targets = h.api.requests.filter(r => r.path === SEED.blackfireTargetPath).length;
+    while (signatures() === before) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    // The signature reply comes 500 ms after the request: the server must not send the profiled request then.
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(h.api.requests.filter(r => r.path === SEED.blackfireTargetPath)).toHaveLength(targets);
+  } finally {
+    h.api.signatureDelayMs = 0;
+    await session.close();
+  }
+});
+
 it('resolveFixture reads every fixture value from the tool results', async () => {
   const config = { projectId: SEED.projectId, environmentName: SEED.environmentName } as E2eConfig;
   expect(await resolveFixture(h.session, config)).toMatchObject({
@@ -105,6 +173,10 @@ describeReadTools(() => h.session, {
   transaction: BLACKFIRE_TRANSACTION,
   profileUuid: PROFILE_UUID,
   profilingApp: CONPROF_APP,
+  // A getter: the mock's port is known once beforeAll has started it.
+  get blackfireTarget() {
+    return `${h.api.url}${SEED.blackfireTargetPath}`;
+  },
 });
 
 describe('Observability results of the mock', () => {

@@ -29,7 +29,10 @@ export class ServerProcess {
     return `${this.url}/mcp`;
   }
 
-  /** Starts the server with the Upsun API and Auth URLs pointing at a mock, and waits for /health. */
+  /**
+   * Starts the server with the Upsun API, Auth and Blackfire URLs pointing at a mock, and waits
+   * for /health.
+   */
   static async start(mockUrl: string): Promise<ServerProcess> {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
@@ -45,6 +48,9 @@ export class ServerProcess {
         API_URL: mockUrl,
         OAUTH_URL: mockUrl,
         OAUTH_BASE_URL: `${url}/`,
+        // The mock serves the Blackfire signature endpoint, and a route on http://127.0.0.1.
+        BLACKFIRE_URL: mockUrl,
+        BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS: 'true',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

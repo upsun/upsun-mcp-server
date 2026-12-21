@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { CryptoKey, JWK, JWTPayload } from 'jose';
-import { handleLogs, handleObservabilityRead } from './observability.js';
+import { handleLogs, handleObservabilityRead, PROFILE_UUID } from './observability.js';
 import { FIXTURE_BASIC_AUTH } from '../../shared/readTools.js';
 
 /**
@@ -26,6 +26,21 @@ export const SEED = {
   sshKeyId: 12345,
   primaryRoute: 'https://main-bvxea6i-abcdefghij234.eu-5.platformsh.site/',
   activityLog: 'Building application "app"\nDeploying\n',
+  blackfireIntegrationId: 'bfintegration234',
+  blackfireServerUuid: 'c0ffee00-1111-4222-8333-444455556666',
+  blackfireServerToken: 'mock-blackfire-server-token',
+  /** The path of the route that the Blackfire profile tools profile; the probe answers there. */
+  blackfireTargetPath: '/blackfire-target',
+} as const;
+
+/** The signature that the Blackfire agent API mock returns. */
+export const BLACKFIRE_SIGNATURE = {
+  uuid: PROFILE_UUID,
+  signature: 'bW9jay1zaWduYXR1cmU',
+  query_string: `expires=1793000120&userId=${SEED.userId}&agentIds=mock-agent&profileSlot=${PROFILE_UUID}`,
+  options: { aggreg_samples: 1, timespan_threshold_ratio: 0.1 },
+  _links: { profile: { href: `https://blackfire.io/api/v1/profiles/${PROFILE_UUID}` } },
+  expires: 1793000120,
 } as const;
 
 const API_TIME = '2026-11-01T10:00:00.000000+00:00';
@@ -39,6 +54,8 @@ export interface ApiRequest {
   authorization?: string;
   /** The parsed JSON body, if any. */
   body?: unknown;
+  /** The X-Blackfire-Query header, if any. */
+  blackfireQuery?: string;
 }
 
 /** A response with a status other than 200. */
@@ -70,6 +87,8 @@ export class MockApi {
   /** Access tokens issued by the api_token grant, in order. */
   readonly issuedTokens: string[] = [];
   private readonly revokedTokens = new Set<string>();
+  /** Delay of the Blackfire signature reply. */
+  signatureDelayMs = 0;
   private server?: Server;
   private privateKey?: CryptoKey;
   private jwk?: JWK;
@@ -129,7 +148,17 @@ export class MockApi {
       ['GET', new RegExp(`^${p}$`), () => project()],
       ['GET', new RegExp(`^${p}/environments$`), () => [environment()]],
       ['GET', new RegExp(`^${e}$`), () => environment()],
-      ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment()],
+      ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment(this.url)],
+      [
+        'GET',
+        new RegExp(`^${p}/integrations$`),
+        () => [{ id: SEED.blackfireIntegrationId, type: 'blackfire' }],
+      ],
+      [
+        'GET',
+        new RegExp(`^${p}/integrations/([^/]+)$`),
+        m => m[2] === SEED.blackfireIntegrationId && blackfireIntegration(),
+      ],
       ['GET', new RegExp(`^${p}/activities$`), (_m, query) => activityList(query)],
       ['GET', new RegExp(`^${e}/activities$`), (_m, query) => activityList(query)],
       ['GET', new RegExp(`^${p}/activities/([^/]+)$`), m => m[2] === SEED.activityId && activity()],
@@ -273,6 +302,7 @@ export class MockApi {
     for await (const chunk of req) {
       raw += chunk;
     }
+    const blackfireQuery = req.headers['x-blackfire-query'];
     this.requests.push({
       method,
       path,
@@ -282,11 +312,32 @@ export class MockApi {
         ? undefined
         : req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
           ? Object.fromEntries(new URLSearchParams(raw))
-          : JSON.parse(raw),
+          : parseJson(raw),
+      ...(typeof blackfireQuery === 'string' && { blackfireQuery }),
     });
 
     if (method === 'POST' && path === '/oauth2/token') {
       return this.token(res, new URLSearchParams(raw), req.headers.authorization);
+    }
+
+    // The Blackfire agent API takes the server credentials in Basic auth.
+    if (method === 'POST' && path === '/agent-api/v1/signatures') {
+      const basic = btoa(`${SEED.blackfireServerUuid}:${SEED.blackfireServerToken}`);
+      if (req.headers.authorization !== `Basic ${basic}`) {
+        return send(res, 401, { error: 'invalid credentials' });
+      }
+      await new Promise(resolve => setTimeout(resolve, this.signatureDelayMs));
+      return send(res, 201, { signatures: [BLACKFIRE_SIGNATURE] });
+    }
+
+    // A route of the environment with a Blackfire probe: no auth, answers X-Blackfire-Response.
+    if (path === SEED.blackfireTargetPath) {
+      res.writeHead(200, {
+        'content-type': 'text/html',
+        'x-blackfire-response': 'continue=false&first_sample=true&agent_uuid=mock-agent',
+      });
+      res.end('<html></html>');
+      return;
     }
 
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -354,6 +405,15 @@ export class MockApi {
       }
     }
     notFound(res);
+  }
+}
+
+/** The parsed JSON body, or the raw text when it is not JSON (as a request to a route can be). */
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
   }
 }
 
@@ -500,7 +560,27 @@ function environment(): object {
   };
 }
 
-function deployment(): object {
+/** The Blackfire integration of the project, without base_url (as for a non-admin token). */
+function blackfireIntegration(): object {
+  return {
+    id: SEED.blackfireIntegrationId,
+    type: 'blackfire',
+    role: '',
+    supported_runtimes: ['php', 'python'],
+    environments_credentials: {
+      [SEED.environmentName]: {
+        server_uuid: SEED.blackfireServerUuid,
+        server_token: SEED.blackfireServerToken,
+      },
+    },
+    continuous_profiling: true,
+    created_at: API_TIME,
+    updated_at: API_TIME,
+  };
+}
+
+/** The current deployment; `mockUrl` is the mock's own URL, a route that the profile tools reach. */
+function deployment(mockUrl: string): object {
   return {
     id: 'current',
     cluster_name: 'abcdefghij234-main-bvxea6i',
@@ -543,6 +623,18 @@ function deployment(): object {
         original_url: 'https://www.{default}/',
         redirects: { expires: '-1s', paths: {} },
         http_access: ROUTE_HTTP_ACCESS,
+      },
+      [`${mockUrl}/`]: {
+        primary: false,
+        id: 'blackfire-target',
+        production_url: `${mockUrl}/`,
+        attributes: {},
+        type: 'upstream',
+        tls: {},
+        upstream: 'app:http',
+        original_url: 'http://{default}/',
+        cache: { enabled: false, default_ttl: 0, cookies: ['*'], headers: ['Accept'] },
+        ssi: { enabled: false },
       },
     },
     created_at: API_TIME,

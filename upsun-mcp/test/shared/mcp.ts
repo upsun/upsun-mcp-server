@@ -11,9 +11,14 @@ export class McpSession {
   static async open(
     mcpUrl: string,
     token: string | undefined,
-    headers: Record<string, string> = {}
+    headers: Record<string, string> = {},
+    /** Speak protocol revision 2026-07-28 instead of the 2025 era. */
+    modern = false
   ): Promise<McpSession> {
-    const client = new Client({ name: 'upsun-mcp-test', version: '1.0.0' });
+    const client = new Client(
+      { name: 'upsun-mcp-test', version: '1.0.0' },
+      modern ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : undefined
+    );
     const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
       requestInit: { headers: { ...headers, ...(token && { Authorization: `Bearer ${token}` }) } },
     });
@@ -36,8 +41,12 @@ export class McpSession {
     return names;
   }
 
-  async rawCall(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
-    return (await this.client.callTool({ name, arguments: args })) as CallToolResult;
+  async rawCall(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<CallToolResult> {
+    return (await this.client.callTool({ name, arguments: args }, { signal })) as CallToolResult;
   }
 
   /** Calls a tool and returns its text; fails with the tool name and the error text on `isError`. */

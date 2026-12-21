@@ -15,6 +15,7 @@ const apiKeyClients = new LruCache<UpsunClient>(1000, 60 * 60 * 1000);
 import {
   registerActivity,
   registerBackup,
+  registerBlackfireProfile,
   registerCertificate,
   registerContinuousProfiling,
   registerDomain,
@@ -90,6 +91,7 @@ export class UpsunMcpServer implements McpAdapter {
     registerLog(this);
     registerObservability(this);
     registerProfiling(this);
+    registerBlackfireProfile(this);
     registerContinuousProfiling(this);
     registerOrganization(this);
     registerProject(this);

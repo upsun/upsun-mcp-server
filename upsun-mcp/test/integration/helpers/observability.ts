@@ -193,6 +193,9 @@ export function handleLogs(
 }
 
 export const PROFILE_UUID = '0b8e7d2c-5f4a-4c3b-9a1e-6d2f8c7b4a10';
+/** The graph page of the profile, in its finished `profile` reply. */
+export const PROFILE_GRAPH_URL = `https://app.blackfire.io/envs/env1/profiles/${PROFILE_UUID}/graph`;
+
 export const BLACKFIRE_TRANSACTION = 'App\\Controller\\HomeController::index';
 export const CONPROF_APP = 'app';
 const GRAPH_URL = `https://blackfire.io/profiles/${PROFILE_UUID}/graph`;
@@ -287,6 +290,12 @@ export function handleObservabilityRead(
         recommendations: [{ title: 'Enable OPcache', profile_uuid: PROFILE_UUID, _links: {} }],
       });
     case `/observability/profiles/${PROFILE_UUID}/profile`:
+      // create-blackfire-profile polls it until status_name is "finished".
+      return ok({
+        uuid: PROFILE_UUID,
+        profile: { status_name: 'finished', _links: { graph_url: { href: PROFILE_GRAPH_URL } } },
+        _links: {},
+      });
     case `/observability/profiles/${PROFILE_UUID}/graph`:
     case `/observability/profiles/${PROFILE_UUID}/timeline`:
     case `/observability/profiles/${PROFILE_UUID}/subprofiles`:
