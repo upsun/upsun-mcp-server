@@ -310,6 +310,8 @@ const CASES: ToolCase[] = [
     name: 'list-environment-profiles with only an end_date before every profile',
     tool: 'list-environment-profiles',
     args: f => ({ ...env(f), end_date: '2020-01-01T00:00:00Z' }),
+    // With no profile, an empty result does not show that the API applied end_date.
+    needs: 'profileUuid',
     observability: true,
     check: text => {
       const body = json(text) as { profiles: unknown[]; total: number };
