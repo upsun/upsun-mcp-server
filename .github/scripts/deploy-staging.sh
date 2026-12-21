@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Pushes the newest commit of origin/main with a successful CI/CD Pipeline run to the staging environment.
+# Pushes the newest commit of origin/main with a successful CI/CD Pipeline run to the staging environment,
+# then deploys it with a rolling deployment, or with stop-start when the rolling one fails.
 # The concurrency group cancels a pending run, and CI runs of main can finish out of order,
 # so the commit of the triggering event is not always the newest one that passed CI.
 set -euo pipefail
@@ -24,20 +25,24 @@ git merge-base --is-ancestor "$target" "$staging_head"
 contained=$?
 set -e
 case "$contained" in
-  0)
-    # head_commit moves on a push even when the deployment then fails, so a re-run must not report success.
-    deployed="$(upsun environment:info deployment_state.last_deployment_successful --environment staging --project "$UPSUN_PROJECT")"
-    if [ "$deployed" != "true" ]; then
-      echo "::error::Staging runs $staging_head, which contains $target, but its last deployment failed: redeploy staging."
-      exit 1
-    fi
-    echo "::notice::Staging runs $staging_head, which contains $target: nothing to push."
-    exit 0
-    ;;
-  1) ;;
+  0) echo "::notice::Staging has $staging_head, which contains $target: nothing to push." ;;
+  1) upsun push "$target" --target staging --project "$UPSUN_PROJECT" --wait ;;
   *)
     echo "::error::Cannot compare $target with the staging commit $staging_head."
     exit 1
     ;;
 esac
-upsun push "$target" --target staging --project "$UPSUN_PROJECT" --wait
+
+# Staging uses manual deployments, so a push only stages its changes. Deploy also when nothing was pushed:
+# an earlier run can have left staged changes. With nothing staged, the CLI exits 0.
+if ! upsun environment:deploy --strategy rolling --environment staging --project "$UPSUN_PROJECT" --yes; then
+  echo "::warning::The rolling deployment failed: deploying with stop-start."
+  upsun environment:deploy --strategy stopstart --environment staging --project "$UPSUN_PROJECT" --yes
+fi
+
+# After a failed rolling deployment, the stop-start fallback may find nothing staged and exit 0, so check the result.
+deployed="$(upsun environment:info deployment_state.last_deployment_successful --environment staging --project "$UPSUN_PROJECT")"
+if [ "$deployed" != "true" ]; then
+  echo "::error::The last staging deployment failed: deploy staging again."
+  exit 1
+fi

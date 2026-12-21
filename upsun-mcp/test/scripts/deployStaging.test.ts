@@ -38,6 +38,10 @@ case "$1" in
     esac
     ;;
   push) echo "$*" > "$STUB_DIR/push.args" ;;
+  environment:deploy)
+    echo "$3" >> "$STUB_DIR/deploys"
+    exit "$(cat "$STUB_DIR/deploy_$3" 2>/dev/null || echo 0)"
+    ;;
   *) exit 2 ;;
 esac
 `;
@@ -89,6 +93,15 @@ describe('deploy-staging.sh', () => {
     });
   };
 
+  // The strategies of the environment:deploy calls, in order.
+  const deploys = (): string[] => {
+    const file = join(stubs, 'deploys');
+    return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+  };
+
+  const failDeploy = (strategy: 'rolling' | 'stopstart') =>
+    writeFileSync(join(stubs, `deploy_${strategy}`), '1\n');
+
   const pushed = (): string | undefined => {
     const file = join(stubs, 'push.args');
     return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined;
@@ -128,6 +141,7 @@ describe('deploy-staging.sh', () => {
 
     expect(result.status).toBe(0);
     expect(pushed()).toBe(`push ${c3} --target staging --project proj --wait`);
+    expect(deploys()).toEqual(['rolling']);
     expect(readFileSync(join(stubs, 'gh.args'), 'utf8')).toContain(
       '--workflow ci.yml --branch main --event push --status success'
     );
@@ -160,36 +174,49 @@ describe('deploy-staging.sh', () => {
     expect(pushed()).toBeUndefined();
   });
 
-  it('skips the push when staging already contains the newest passed commit', () => {
+  it('skips the push but deploys staged changes when staging already contains the newest passed commit', () => {
+    // An earlier run can have pushed the commit and then failed before its deployment.
     const { c2, c3 } = mainLine();
 
     const result = run([c2], c3);
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`Staging runs ${c3}, which contains ${c2}: nothing to push.`);
+    expect(result.stdout).toContain(`Staging has ${c3}, which contains ${c2}: nothing to push.`);
     expect(pushed()).toBeUndefined();
+    expect(deploys()).toEqual(['rolling']);
   });
 
-  it('fails when staging contains the newest passed commit but its last deployment failed', () => {
-    // The push of that commit moved head_commit, then the build or the deploy hook failed.
+  it('deploys with stop-start when the rolling deployment fails', () => {
+    const { c1, c3 } = mainLine();
+    failDeploy('rolling');
+
+    const result = run([c3], c1);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('The rolling deployment failed: deploying with stop-start.');
+    expect(deploys()).toEqual(['rolling', 'stopstart']);
+  });
+
+  it('fails when the rolling and the stop-start deployments both fail', () => {
+    const { c1, c3 } = mainLine();
+    failDeploy('rolling');
+    failDeploy('stopstart');
+
+    const result = run([c3], c1);
+
+    expect(result.status).toBe(1);
+    expect(deploys()).toEqual(['rolling', 'stopstart']);
+  });
+
+  it('fails when the last staging deployment failed after the deploy step', () => {
+    // After a failed rolling deployment, the stop-start fallback may find nothing staged and exit 0.
     const { c2, c3 } = mainLine();
+    failDeploy('rolling');
 
     const result = run([c2], c3, 'false');
 
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain(
-      `Staging runs ${c3}, which contains ${c2}, but its last deployment failed: redeploy staging.`
-    );
-    expect(pushed()).toBeUndefined();
-  });
-
-  it('pushes a newer commit even when the last staging deployment failed', () => {
-    const { c1, c3 } = mainLine();
-
-    const result = run([c3], c1, 'false');
-
-    expect(result.status).toBe(0);
-    expect(pushed()).toBe(`push ${c3} --target staging --project proj --wait`);
+    expect(result.stdout).toContain('The last staging deployment failed: deploy staging again.');
   });
 
   it('fails when no commit of main passed CI', () => {
@@ -226,5 +253,6 @@ describe('deploy-staging.sh', () => {
     const result = run([c3], c1);
 
     expect(result.status).toBe(1);
+    expect(deploys()).toEqual([]);
   });
 });
