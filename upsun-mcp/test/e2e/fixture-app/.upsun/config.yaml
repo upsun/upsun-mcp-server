@@ -1,0 +1,10 @@
+applications:
+  app:
+    type: 'python:3.12'
+    web:
+      commands:
+        start: 'python -m http.server $PORT'
+routes:
+  'https://{default}/':
+    type: upstream
+    upstream: 'app:http'
