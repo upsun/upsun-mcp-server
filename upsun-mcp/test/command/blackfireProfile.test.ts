@@ -748,11 +748,24 @@ describe('Blackfire profile Command Module', () => {
       expect(error.message).toBe(`${origin()} could not be reached: ENOTFOUND.`);
     });
 
+    // A bug in the lookup is a server fault: Sentry gets it.
     it('passes another DNS error on', async () => {
       targetDeps.lookup = jest.fn(async () => {
         throw new Error('resolver broken');
       });
-      await expect(safe()).rejects.toThrow('resolver broken');
+      const error = await safe().catch(e => e as Error);
+      expect(error.message).toBe('resolver broken');
+      expect(error).not.toBeInstanceOf(ClientError);
+    });
+
+    // The server's own resolver failed: Sentry gets it.
+    it('gives a resolver timeout as a server error', async () => {
+      targetDeps.lookup = jest.fn(async () => {
+        throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' });
+      });
+      const error = await safe().catch(e => e as Error);
+      expect(error.message).toBe(`${origin()} could not be reached: EAI_AGAIN.`);
+      expect(error).not.toBeInstanceOf(ClientError);
     });
   });
 
@@ -903,7 +916,8 @@ describe('Blackfire profile Command Module', () => {
       // A project admin sets base_url: it must not reach the private network of the server.
       it('refuses a base URL that resolves to a private address', async () => {
         integration = { ...(integration as object), base_url: 'https://internal.example.test' };
-        await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+        await rejectsWithClientError(
+          safe({ url: `https://${HOST}/` }),
           'The Blackfire base URL internal.example.test resolves to a private address.'
         );
       });

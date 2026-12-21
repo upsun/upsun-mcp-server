@@ -280,9 +280,15 @@ async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: L
     if (code) {
       throw new Error(`Blackfire could not be reached: ${code}.`, { cause: error });
     }
-    throw new ClientError(`The Blackfire base URL ${url.hostname} resolves to a private address.`, {
-      cause: error,
-    });
+    if (error instanceof ClientError) {
+      throw new ClientError(
+        `The Blackfire base URL ${url.hostname} resolves to a private address.`,
+        {
+          cause: error,
+        }
+      );
+    }
+    throw error;
   }
 }
 
@@ -581,10 +587,14 @@ async function profileRequest(
     target = await resolveTarget(url.hostname, blackfireConfig.allowInsecureTargets);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code) {
+    // A route host with no address is the app's to fix; another resolver failure is a server fault.
+    if (code === 'ENOTFOUND' || code === 'ENODATA') {
       throw new ClientError(`${url.origin} could not be reached: ${code}.`, { cause: error });
     }
-    throw new ClientError((error as Error).message, { cause: error });
+    if (code) {
+      throw new Error(`${url.origin} could not be reached: ${code}.`, { cause: error });
+    }
+    throw error;
   }
   log.debug(
     `Profile ${method} ${url.hostname} in Environment ${input.environment_name} of Project ${input.project_id}`
