@@ -127,6 +127,22 @@ describe('Sentry error reports', () => {
       }
     );
     expect(mismatch.status).toBe(400);
+    // A 2025-era request that does not accept an event stream: the SDK transport reports it to onerror.
+    const legacy = await post(
+      'application/json',
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1' },
+        },
+      }),
+      { accept: 'application/json' }
+    );
+    expect(legacy.status).toBe(406);
     h.api.faults.set(environmentsPath, 500);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 

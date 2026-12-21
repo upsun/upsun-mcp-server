@@ -104,31 +104,17 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
   }
   event.message = filterText(event.message);
   for (const exception of event.exception?.values ?? []) {
-    exception.value = filterText(exception.value?.replace(RESPONSE_BODY_PATTERN, '$1'));
+    // Sentry parses each stack line as a frame, the message lines too: an API body can give frames.
+    const message = exception.value;
+    if (message && exception.stacktrace?.frames) {
+      exception.stacktrace.frames = exception.stacktrace.frames.filter(
+        frame => !frame.filename || !message.includes(frame.filename)
+      );
+    }
+    exception.value = filterText(message?.replace(RESPONSE_BODY_PATTERN, '$1'));
   }
   return event;
 }
-
-const FRAME_LINE = /^\s*at /;
-
-/**
- * Parses only the frame lines at the end of a stack. The default parser also reads a message line with
- * "at " as a frame, before beforeSend runs: the API body of a ResponseError would reach Sentry.
- * A message whose last lines look like frames still gives frames.
- */
-export const stackParser: typeof Sentry.defaultStackParser = (
-  stack,
-  skipFirstLines,
-  framesToPop
-) => {
-  const lines = stack.split('\n');
-  let start = lines.length;
-  while (start > 1 && FRAME_LINE.test(lines[start - 1])) {
-    start--;
-  }
-  const frames = [lines[0], ...lines.slice(start)].join('\n');
-  return Sentry.defaultStackParser(frames, skipFirstLines, framesToPop);
-};
 
 /** Starts Sentry when a DSN is set. Call it before Express loads. */
 export function initSentry(): void {
@@ -142,8 +128,9 @@ export function initSentry(): void {
     release: sentryConfig.release,
     enableOpenTelemetrySetup: false,
     // Errors only: no release-health sessions.
+    // McpServer would capture each transport error, client faults too: the transport handlers report.
     integrations: defaults => [
-      ...defaults.filter(({ name }) => name !== 'Http' && name !== 'ProcessSession'),
+      ...defaults.filter(({ name }) => !['Http', 'ProcessSession', 'McpServer'].includes(name)),
       Sentry.httpIntegration({ sessions: false }),
     ],
     // With no targets, the SDK adds sentry-trace and baggage headers to every outgoing request.
@@ -151,7 +138,6 @@ export function initSentry(): void {
     // Breadcrumbs would carry the console output of every library to Sentry.
     maxBreadcrumbs: 0,
     dataCollection: DATA_COLLECTION,
-    stackParser,
     beforeSend: scrubEvent,
   });
 }

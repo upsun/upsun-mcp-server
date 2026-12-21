@@ -8,7 +8,6 @@ import {
   isReportable,
   reportError,
   scrubEvent,
-  stackParser,
 } from '../../src/core/errorReporting.js';
 
 const JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJl';
@@ -193,9 +192,11 @@ describe('reportError', () => {
       defaultIntegrations: false,
       integrations: [Sentry.linkedErrorsIntegration()],
       sendClientReports: false,
-      stackParser,
-      beforeSend: sent => {
-        events.push(sent);
+      beforeSend: (sent, hint) => {
+        const scrubbed = scrubEvent(sent, hint);
+        if (scrubbed) {
+          events.push(scrubbed);
+        }
         return null;
       },
     });
@@ -219,6 +220,21 @@ describe('reportError', () => {
     expect(frames()).toContain('errorReporting.test');
     expect(frames()).not.toContain('acme-private-org');
     expect(error.message).toBe(`HTTP 500 Internal – ${body}`);
+  });
+
+  // The body ends with lines in the V8 frame format: they come right before the real frames.
+  it.each([
+    ['a bare name', 'error\n    at acme-private-org'],
+    ['a file position', 'error\n    at handler (/srv/acme-private-org/app.js:10:2)'],
+  ])('sends no stack frame from an API body that ends with %s', (_case, text) => {
+    reportError(
+      new ResponseError(new Response('', { status: 500 }), `HTTP 500 Internal – ${text}`),
+      {
+        tool: 'info-project',
+      }
+    );
+    expect(frames()).toContain('errorReporting.test');
+    expect(frames()).not.toContain('acme-private-org');
   });
 
   it('sends no stack frame from the API body of an upstream error in the cause', () => {
@@ -289,9 +305,7 @@ describe('initSentry', () => {
       expect(options?.tracesSampleRate).toBeUndefined();
       expect(options?.tracePropagationTargets).toEqual([]);
       expect(Sentry.getClient()?.getIntegrationByName('ProcessSession')).toBeUndefined();
-      // Every capture path, the crash handlers too, parses stacks with it.
-      const { stackParser } = await import('../../src/core/errorReporting.js');
-      expect(options?.stackParser).toBe(stackParser);
+      expect(Sentry.getClient()?.getIntegrationByName('McpServer')).toBeUndefined();
     } finally {
       await closeSentry(100);
     }
