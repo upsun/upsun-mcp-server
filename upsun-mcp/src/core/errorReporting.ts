@@ -104,7 +104,7 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
   }
   event.message = filterText(event.message);
   for (const exception of event.exception?.values ?? []) {
-    // Sentry parses each stack line as a frame, the message lines too: an API body can give frames.
+    // stackParser keeps the message lines at the end of a stack that look like frames: drop those.
     const message = exception.value;
     if (message && exception.stacktrace?.frames) {
       exception.stacktrace.frames = exception.stacktrace.frames.filter(
@@ -115,6 +115,27 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
   }
   return event;
 }
+
+// V8 writes each frame line with 4 spaces, then "at ".
+const FRAME_LINE = /^ {4}at /;
+
+/**
+ * Parses only the frame lines at the end of a stack. The default parser also reads a message line with
+ * "at " as a frame, and stops at 50 frames: an API body could fill them.
+ */
+export const stackParser: typeof Sentry.defaultStackParser = (
+  stack,
+  skipFirstLines,
+  framesToPop
+) => {
+  const lines = stack.split('\n');
+  let start = lines.length;
+  while (start > 1 && FRAME_LINE.test(lines[start - 1])) {
+    start--;
+  }
+  const frames = [lines[0], ...lines.slice(start)].join('\n');
+  return Sentry.defaultStackParser(frames, skipFirstLines, framesToPop);
+};
 
 /** Starts Sentry when a DSN is set. Call it before Express loads. */
 export function initSentry(): void {
@@ -138,6 +159,7 @@ export function initSentry(): void {
     // Breadcrumbs would carry the console output of every library to Sentry.
     maxBreadcrumbs: 0,
     dataCollection: DATA_COLLECTION,
+    stackParser,
     beforeSend: scrubEvent,
   });
 }

@@ -8,6 +8,7 @@ import {
   isReportable,
   reportError,
   scrubEvent,
+  stackParser,
 } from '../../src/core/errorReporting.js';
 
 const JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJl';
@@ -192,6 +193,7 @@ describe('reportError', () => {
       defaultIntegrations: false,
       integrations: [Sentry.linkedErrorsIntegration()],
       sendClientReports: false,
+      stackParser,
       beforeSend: (sent, hint) => {
         const scrubbed = scrubEvent(sent, hint);
         if (scrubbed) {
@@ -220,6 +222,34 @@ describe('reportError', () => {
     expect(frames()).toContain('errorReporting.test');
     expect(frames()).not.toContain('acme-private-org');
     expect(error.message).toBe(`HTTP 500 Internal – ${body}`);
+  });
+
+  // The parser reads these lines with a function or a file name that the message does not hold as is.
+  it.each([
+    ['a native frame', '    at acme-private-org (native)'],
+    ['an encoded path', '    at h (/srv/acme-private-org%20x/app.js:1:2)'],
+    ['a data URI', '    at q (data:acme-private-org,x)'],
+  ])('sends no stack frame from an API body line with %s', (_case, line) => {
+    reportError(
+      new ResponseError(new Response('', { status: 500 }), `HTTP 500 Internal – {\n${line}\n}`),
+      { tool: 'info-project' }
+    );
+    expect(frames()).toContain('errorReporting.test');
+    expect(frames()).not.toContain('acme-private-org');
+  });
+
+  // Sentry parses at most 50 frames: body lines must not take them.
+  it('keeps the real frames after an API body with many frame-like lines', () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `    at f${i} (/srv/app.js:${i}:1)`);
+    reportError(
+      new ResponseError(
+        new Response('', { status: 500 }),
+        `HTTP 500 Internal – {\n${lines.join('\n')}\n}`
+      ),
+      { tool: 'info-project' }
+    );
+    expect(frames()).toContain('errorReporting.test');
+    expect(frames()).not.toContain('/srv/app.js');
   });
 
   // The body ends with lines in the V8 frame format: they come right before the real frames.
@@ -306,6 +336,8 @@ describe('initSentry', () => {
       expect(options?.tracePropagationTargets).toEqual([]);
       expect(Sentry.getClient()?.getIntegrationByName('ProcessSession')).toBeUndefined();
       expect(Sentry.getClient()?.getIntegrationByName('McpServer')).toBeUndefined();
+      const { stackParser } = await import('../../src/core/errorReporting.js');
+      expect(options?.stackParser).toBe(stackParser);
     } finally {
       await closeSentry(100);
     }
