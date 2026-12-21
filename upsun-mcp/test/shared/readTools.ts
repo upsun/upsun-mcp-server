@@ -367,11 +367,15 @@ const CASES: ToolCase[] = [
     }),
     needs: 'blackfireTarget',
     observability: true,
-    check: (text, f) =>
-      expect(json(text)).toMatchObject({
-        status: 'finished',
+    check: (text, f) => {
+      const reply = json(text);
+      expect(reply).toMatchObject({
+        http_status: 200,
         next: { tool: 'get-environment-profile', arguments: { ...env(f), view: 'graph' } },
-      }),
+      });
+      // The tool returns "pending" when Blackfire needs more than its call limit; the profile still exists.
+      expect(['finished', 'pending']).toContain((reply as { status: unknown }).status);
+    },
   },
 ];
 

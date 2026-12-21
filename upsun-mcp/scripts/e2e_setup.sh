@@ -56,6 +56,12 @@ GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \
 
 # Each run makes a new root commit, which is not a fast-forward of a changed app.
 (cd "$app_dir" && "$cli" push main --target main --project "$project_id" --force --wait --yes)
+# A rerun after a failed deployment pushes the same commit, so Git sees no change and deploys nothing.
+if [[ "$("$cli" environment:info --project "$project_id" --environment main \
+  deployment_state.last_deployment_successful)" != true ]]; then
+  echo "The last deployment of main failed. Fix it, then run: $cli redeploy --project $project_id --environment main" >&2
+  exit 1
+fi
 if [[ -z "$("$cli" backup:list --project "$project_id" --environment main --format tsv --columns id --no-header)" ]]; then
   "$cli" backup:create --project "$project_id" --environment main --wait --yes
 fi
