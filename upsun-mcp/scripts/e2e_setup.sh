@@ -33,7 +33,7 @@ if [[ -n "$project_id" ]]; then
 elif [[ "${MCP_E2E_TARGET:-staging}" != staging ]]; then
   # Only the weekly staging reset deletes the fixture; elsewhere a missing project is an error.
   echo "No project is named $title in $org. Create it once, as the README says:" >&2
-  echo "  $cli project:create --org $org --region <region> --title $title --default-branch main" >&2
+  echo "  $cli project:create --org $org --region <region> --title $title --default-branch main --no-set-remote" >&2
   exit 1
 else
   region="${MCP_E2E_REGION:?Set MCP_E2E_REGION to a region ID from: $cli api:curl /regions}"

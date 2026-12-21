@@ -922,7 +922,7 @@ organization, or creates it when it is gone, then deploys the fixture app to it.
 app: it overwrites the code of the same project. On staging, use your own organization: staging accounts are reset
 every week, and the script creates the project again. On production, the organization is `upsun-internal` by
 default, and the script stops when the project does not exist. To create the production fixture again, run
-`upsun project:create --org upsun-internal --region eu-5.platform.sh --title mcp-e2e-fixture --default-branch main`,
+`upsun project:create --org upsun-internal --region eu-5.platform.sh --title mcp-e2e-fixture --default-branch main --no-set-remote`,
 then the script. To give it its domain again, run
 `upsun project:curl -p <project-id> domains --json '{"name": "mcp-e2e-fixture.plat.farm", "bypass_subdomain_protection": true}'`,
 point the `mcp-e2e-fixture` record of `plat.farm` (in `platformsh/dns/aws-production`) at the new project, and ask
