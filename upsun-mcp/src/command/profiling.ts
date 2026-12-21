@@ -50,8 +50,13 @@ const listProfilesSchema = z.object({
     .min(1)
     .optional()
     .describe('Page number. The response gives `page` and `pages`.'),
-  limit: z.number().int().optional().describe('Maximum number of profiles.'),
-  items_per_page: z.number().int().optional().describe('Number of profiles on each page.'),
+  items_per_page: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('Number of profiles on each page, from 1 to 100.'),
   url: z.string().optional().describe('Profiled URL.'),
   is_auto: z.boolean().optional().describe('true: only automatic profiles.'),
   is_public: z.enum(BlackfireProfilesListIsPublicEnum).optional().describe('"true" or "false".'),
@@ -142,7 +147,6 @@ export function registerProfiling(adapter: McpAdapter): void {
         environmentId: input.environment_name,
         transaction: input.transaction,
         page: input.page,
-        limit: input.limit,
         itemsPerPage: input.items_per_page,
         url: input.url,
         isAuto: input.is_auto,

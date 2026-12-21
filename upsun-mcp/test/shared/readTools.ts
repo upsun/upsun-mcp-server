@@ -291,6 +291,34 @@ const CASES: ToolCase[] = [
     needs: 'transaction',
     observability: true,
   },
+  {
+    // The API ignored a page size it did not read: one page held all the profiles.
+    name: 'list-environment-profiles with one profile on each page',
+    tool: 'list-environment-profiles',
+    args: f => ({ ...env(f), items_per_page: 1 }),
+    // With no profile, the page count does not show the page size.
+    needs: 'profileUuid',
+    observability: true,
+    check: text => {
+      const body = json(text) as { profiles: unknown[]; pages: number; total: number };
+      expect(body.profiles.length).toBeLessThanOrEqual(1);
+      expect(body.pages).toBe(body.total);
+    },
+  },
+  {
+    // The API ignored a date bound that came alone, and returned all the profiles.
+    name: 'list-environment-profiles with only an end_date before every profile',
+    tool: 'list-environment-profiles',
+    args: f => ({ ...env(f), end_date: '2020-01-01T00:00:00Z' }),
+    // With no profile, an empty result does not show that the API applied end_date.
+    needs: 'profileUuid',
+    observability: true,
+    check: text => {
+      const body = json(text) as { profiles: unknown[]; total: number };
+      expect(body.profiles).toEqual([]);
+      expect(body.total).toBe(0);
+    },
+  },
   { tool: 'get-environment-profile-recommendations', args: env, observability: true },
   {
     tool: 'get-environment-profile',

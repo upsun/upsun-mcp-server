@@ -272,14 +272,7 @@ describe('Observability Command Module', () => {
 
       const url = tools.requestedUrl();
       expect(url.pathname).toBe('/projects/abcdefghijklm/environments/main/observability/server');
-      expect(url.searchParams.getAll('keys[]')).toEqual([
-        'wt',
-        'mu',
-        'pmu',
-        'load',
-        'stdout',
-        'rpms',
-      ]);
+      expect(url.searchParams.getAll('keys[]')).toEqual(['wt', 'pmu', 'load', 'stdout', 'rpms']);
     });
 
     it('calls the caches view with the shared filters', async () => {
