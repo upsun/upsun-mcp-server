@@ -913,8 +913,10 @@ app is in `upsun-mcp/test/e2e/fixture-app/`; its basic auth must match `FIXTURE_
 Some values are optional: certificates, domains, and the Observability values (a service, a transaction, a profile, and a
 continuous profiling app). When the project has none (an empty list), the suite skips the cases that need it and
 gives the reason. When the tool that gives a value fails or returns a malformed result, the cases that need the value
-fail, optional or not. A skipped case did not check its tool: read the list of skipped cases after each run. The fixture that
-`npm run test:e2e:setup` makes gets no traffic, so it has no transaction or profile. The script creates the fixture
+fail, optional or not. A skipped case did not check its tool: read the list of skipped cases after each run. The fixture app
+names its Blackfire transaction `mcp-e2e-fixture`, but the script sends it no traffic: the transaction exists only
+after requests to the fixture route, and a profile only after a `create-blackfire-profile` call. The production
+fixture has the custom domain `mcp-e2e-fixture.plat.farm`, so `get-domain` runs there. The script creates the fixture
 on the `MCP_E2E_TARGET` target, with the CLI of that target. It finds the `mcp-e2e-fixture` project of the
 organization, or creates it when it is gone, then deploys the fixture app to it. Run it again after a change to the
 app: it overwrites the code of the same project. On staging, use your own organization: staging accounts are reset
