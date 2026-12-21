@@ -63,6 +63,28 @@ describe('resolveFixture', () => {
     });
   });
 
+  // The Blackfire target is the primary route, so a failed route read must fail its case, not skip it.
+  it('records the Blackfire target as invalid when the routes call failed', async () => {
+    const fixture = await resolve({}, ['list-route']);
+    expect(fixture.invalid).toEqual({
+      primaryRoute: 'list-route failed',
+      blackfireTarget: 'list-route failed',
+    });
+  });
+
+  it('uses the primary route as the Blackfire target', async () => {
+    const fixture = await resolve({
+      'list-route': {
+        'https://a.example/': { primary: false },
+        'https://b.example/': { primary: true },
+      },
+    });
+    expect(fixture).toMatchObject({
+      primaryRoute: 'https://b.example/',
+      blackfireTarget: 'https://b.example/',
+    });
+  });
+
   // list-environment-profiles needs a transaction, so it is not called when the transactions fail.
   it('records the profile as invalid when the transactions call failed', async () => {
     const fixture = await resolve({}, ['get-environment-transactions']);

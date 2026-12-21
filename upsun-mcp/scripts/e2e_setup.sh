@@ -32,7 +32,8 @@ if [[ -n "$project_id" ]]; then
   echo "Reused project $project_id" >&2
 elif [[ "${MCP_E2E_TARGET:-staging}" != staging ]]; then
   # Only the weekly staging reset deletes the fixture; elsewhere a missing project is an error.
-  echo "No project is named $title in $org" >&2
+  echo "No project is named $title in $org. Create it once, as the README says:" >&2
+  echo "  $cli project:create --org $org --region <region> --title $title --default-branch main" >&2
   exit 1
 else
   region="${MCP_E2E_REGION:?Set MCP_E2E_REGION to a region ID from: $cli api:curl /regions}"
@@ -44,13 +45,14 @@ trap 'echo "Setup failed. Run the script again: it reuses project $project_id" >
 
 app_dir="$(mktemp -d)"
 trap 'rm -rf "$app_dir"' EXIT
-cp -R "$app_src/." "$app_dir/"
+# Only the tracked files: an untracked file would reach the shared fixture and change the commit.
+git -C "$app_src" ls-files -z | tar -C "$app_src" --null -T - -cf - | tar -C "$app_dir" -xf -
 git -C "$app_dir" init --quiet --initial-branch main
 git -C "$app_dir" add --all
 # Fixed author, committer and dates give the same commit for the same files, so a rerun pushes no change.
 GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \
   git -C "$app_dir" -c user.name=mcp-e2e -c user.email=mcp-e2e@example.invalid \
-  commit --quiet --message "Minimal app for the MCP e2e fixture"
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit --quiet --message "Minimal app for the MCP e2e fixture"
 
 # Each run makes a new root commit, which is not a fast-forward of a changed app.
 (cd "$app_dir" && "$cli" push main --target main --project "$project_id" --force --wait --yes)

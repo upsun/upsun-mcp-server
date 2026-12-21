@@ -907,8 +907,8 @@ machine; the access token comes from the Upsun CLI and is never printed.
 The suite reads a fixture project: a deployed environment of an organization, with a primary route, at least one
 complete push activity, one backup, and the basic auth that `npm run test:e2e:setup` sets. The cases that need these
 values fail when the suite cannot read them. The basic auth cases check that no tool sends its password. The fixture
-app is in `upsun-mcp/test/e2e/fixture-app/`; its basic auth must match `FIXTURE_BASIC_AUTH` in
-`test/shared/readTools.ts`.
+app is in `upsun-mcp/test/e2e/fixture-app/`. The script sets the basic auth with `environment:http-access`; its
+credential must match `FIXTURE_BASIC_AUTH` in `test/shared/readTools.ts`.
 
 Some values are optional: certificates, domains, and the Observability values (a service, a transaction, a profile, and a
 continuous profiling app). When the project has none (an empty list), the suite skips the cases that need it and
@@ -921,7 +921,12 @@ on the `MCP_E2E_TARGET` target, with the CLI of that target. It finds the `mcp-e
 organization, or creates it when it is gone, then deploys the fixture app to it. Run it again after a change to the
 app: it overwrites the code of the same project. On staging, use your own organization: staging accounts are reset
 every week, and the script creates the project again. On production, the organization is `upsun-internal` by
-default, and the script stops when the project does not exist:
+default, and the script stops when the project does not exist. To create the production fixture again, run
+`upsun project:create --org upsun-internal --region eu-5.platform.sh --title mcp-e2e-fixture --default-branch main`,
+then the script. To give it its domain again, run
+`upsun project:curl -p <project-id> domains --json '{"name": "mcp-e2e-fixture.plat.farm", "bypass_subdomain_protection": true}'`,
+point the `mcp-e2e-fixture` record of `plat.farm` (in `platformsh/dns/aws-production`) at the new project, and ask
+an SRE to clear the `banned_domains` of the project, so that it gets a certificate:
 
 ```bash
 cd upsun-mcp
