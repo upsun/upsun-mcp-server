@@ -38,6 +38,6 @@ jobs:
       - name: Push to staging
         env:
           GH_TOKEN: ${{ github.token }}
-          # Upsun (production) API token of a machine user that can only push to and deploy the staging environment.
+          # Upsun (production) API token of a maintainer: it has all the access of that account, production included.
           UPSUN_CLI_TOKEN: ${{ secrets.STAGING_UPSUN_TOKEN }}
         run: .github/scripts/deploy-staging.sh

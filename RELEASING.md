@@ -64,9 +64,10 @@ The server runs on an Upsun project with two environments:
   each successful CI run of a push to `main`, the `Deploy staging` workflow
   pushes the newest commit of `main` that passed CI to it, then deploys it with
   the rolling strategy, or with stop-start when the rolling deployment fails.
-  The workflow uses the `STAGING_UPSUN_TOKEN` repository secret: the API token
-  of a machine user that can push and deploy on the `staging` environment type
-  only. Staging is never paused.
+  The workflow uses the `STAGING_UPSUN_TOKEN` repository secret: an Upsun API
+  token of a maintainer. The token has all the access of that maintainer,
+  production included, so rotate it when the maintainer changes. Staging is
+  never paused.
 
 1. Make sure that staging runs the release, so that the staging checks test
    the commit that goes to production. From the merge of the release PR until
