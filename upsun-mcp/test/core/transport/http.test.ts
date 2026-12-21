@@ -369,6 +369,8 @@ describe('HttpTransport Sentry reports', () => {
     Sentry.init({
       dsn: 'https://public@o1.ingest.sentry.io/1',
       defaultIntegrations: false,
+      // A dropped event would make a client report, that Sentry sends over the network.
+      sendClientReports: false,
       beforeSend: event => {
         events.push(event);
         return null;

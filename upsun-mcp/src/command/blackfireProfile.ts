@@ -533,12 +533,13 @@ async function pollProfile(
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`Could not read the profile ${uuid}: ${reason}`, { cause: error });
       }
-      if (error.response?.status === 404) {
+      const status = error.response?.status;
+      if (status === 404) {
         continue;
       }
-      throw new Error(`Could not read the profile ${uuid} (HTTP ${error.response?.status}).`, {
-        cause: error,
-      });
+      // An API 4xx does not go to Sentry, as a bare ResponseError would not.
+      const Failure = status !== undefined && status < 500 ? ClientError : Error;
+      throw new Failure(`Could not read the profile ${uuid} (HTTP ${status}).`, { cause: error });
     }
     if (statusName === 'finished') {
       return { status: 'finished', graphUrl: typeof graphUrl === 'string' ? graphUrl : undefined };

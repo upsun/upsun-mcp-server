@@ -973,7 +973,8 @@ The server sends unexpected errors to Sentry when `SENTRY_DSN` is set. Without i
   key exchange. So an Auth outage for API-key users shows only in the logs, not in Sentry.
 - On SIGTERM or SIGINT, the server sends the queued Sentry events (2 s limit) before it exits.
 - Sentry gets no tool arguments, request or response bodies, Upsun API error bodies, cookies, user data, tokens or
-  breadcrumbs. It also gets no text that a JSON parse error quotes from a response that is not JSON.
+  breadcrumbs. It also gets no text that a JSON parse error quotes from a response that is not JSON. An error message
+  can name a project, an environment or the origin (scheme, host and port) of a profiled URL.
 - The Sentry environment is `SENTRY_ENVIRONMENT`, else Upsun's `PLATFORM_ENVIRONMENT_TYPE`, else `development`.
 - Sentry hooks Express as it loads, so `src/index.ts` and `src/instrument.ts` must not import Express or the gateway.
 

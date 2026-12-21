@@ -134,8 +134,29 @@ export function initSentry(): void {
   });
 }
 
-/** Sends an error to Sentry. The tags name the tool or the component, never its arguments. */
+// Sentry parses stack frames from each line of the stack, the message lines too, before beforeSend runs.
+function cutResponseBodies(error: unknown): void {
+  // Sentry's LinkedErrors integration reads at most 5 errors of the cause chain.
+  for (
+    let item = error, depth = 0;
+    item instanceof Error && depth < 5;
+    item = item.cause, depth++
+  ) {
+    if (item instanceof ResponseError && item.stack) {
+      item.stack = item.stack.replace(
+        item.message,
+        item.message.replace(RESPONSE_BODY_PATTERN, '$1')
+      );
+    }
+  }
+}
+
+/**
+ * Sends an error to Sentry. The tags name the tool or the component, never its arguments.
+ * The stack of each ResponseError in the error and its causes loses the API body; the message keeps it.
+ */
 export function reportError(error: unknown, tags: Record<string, string>): void {
+  cutResponseBodies(error);
   Sentry.captureException(error, { tags });
 }
 

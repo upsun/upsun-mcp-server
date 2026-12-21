@@ -1,8 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import * as Sentry from '@sentry/node';
 import type { ErrorEvent } from '@sentry/node';
 import { FetchError, ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
-import { ClientError, isReportable, scrubEvent } from '../../src/core/errorReporting.js';
+import {
+  ClientError,
+  isReportable,
+  reportError,
+  scrubEvent,
+} from '../../src/core/errorReporting.js';
 
 const JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJl';
 
@@ -171,6 +177,56 @@ describe('scrubEvent', () => {
 
   it('keeps the event of a reportable error', () => {
     expect(scrubEvent(event(), { originalException: upstreamError(500) })).not.toBeNull();
+  });
+});
+
+describe('reportError', () => {
+  const events: ErrorEvent[] = [];
+  // A pretty-printed body: Sentry parses a line with " at " as a stack frame.
+  const body = '{\n  "detail": "Quota reached at acme-private-org"\n}';
+
+  beforeEach(() => {
+    events.length = 0;
+    Sentry.init({
+      dsn: 'https://public@o1.ingest.sentry.io/1',
+      defaultIntegrations: false,
+      integrations: [Sentry.linkedErrorsIntegration()],
+      sendClientReports: false,
+      beforeSend: sent => {
+        events.push(sent);
+        return null;
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await Sentry.close(100);
+  });
+
+  function frames(): string {
+    return JSON.stringify(events.flatMap(e => e.exception?.values?.map(v => v.stacktrace) ?? []));
+  }
+
+  it('sends no stack frame from the API body of an upstream error', () => {
+    const error = new ResponseError(
+      new Response('', { status: 500 }),
+      `HTTP 500 Internal – ${body}`
+    );
+    reportError(error, { tool: 'info-project' });
+    expect(events).toHaveLength(1);
+    expect(frames()).toContain('errorReporting.test');
+    expect(frames()).not.toContain('acme-private-org');
+    expect(error.message).toBe(`HTTP 500 Internal – ${body}`);
+  });
+
+  it('sends no stack frame from the API body of an upstream error in the cause', () => {
+    const cause = new ResponseError(
+      new Response('', { status: 500 }),
+      `HTTP 500 Internal – ${body}`
+    );
+    reportError(new Error('Could not read the profile', { cause }), { tool: 'profile' });
+    expect(events[0].exception?.values).toHaveLength(2);
+    expect(frames()).not.toContain('acme-private-org');
   });
 });
 
