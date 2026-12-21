@@ -216,7 +216,9 @@ describe('deploy-staging.sh', () => {
     const result = run([c2], c3, 'false');
 
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain('The last staging deployment failed: deploy staging again.');
+    expect(result.stdout).toContain(
+      'The last staging deployment failed. Fix the cause, then run: upsun environment:redeploy --environment staging --project proj'
+    );
   });
 
   it('fails when no commit of main passed CI', () => {

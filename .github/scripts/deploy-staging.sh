@@ -43,6 +43,6 @@ fi
 # After a failed rolling deployment, the stop-start fallback may find nothing staged and exit 0, so check the result.
 deployed="$(upsun environment:info deployment_state.last_deployment_successful --environment staging --project "$UPSUN_PROJECT")"
 if [ "$deployed" != "true" ]; then
-  echo "::error::The last staging deployment failed: deploy staging again."
+  echo "::error::The last staging deployment failed. Fix the cause, then run: upsun environment:redeploy --environment staging --project $UPSUN_PROJECT"
   exit 1
 fi
