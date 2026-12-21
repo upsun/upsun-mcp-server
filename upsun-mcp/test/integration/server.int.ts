@@ -216,7 +216,10 @@ describe('Observability results of the mock', () => {
       start_date: '2026-11-01T00:00:00Z',
     });
     expect(result).toMatchObject({
-      profiles: [{ uuid: PROFILE_UUID, blackfire_url: expect.stringContaining(PROFILE_UUID) }],
+      profiles: [
+        { uuid: PROFILE_UUID, blackfire_url: expect.stringContaining(PROFILE_UUID) },
+        expect.objectContaining({ uuid: expect.any(String) }),
+      ],
     });
   });
 

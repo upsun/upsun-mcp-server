@@ -193,12 +193,12 @@ export function handleLogs(
 }
 
 export const PROFILE_UUID = '0b8e7d2c-5f4a-4c3b-9a1e-6d2f8c7b4a10';
+const SECOND_PROFILE_UUID = '5d1c9e4a-2b7f-4e8d-a3c6-1f0b9e8d7c25';
 /** The graph page of the profile, in its finished `profile` reply. */
 export const PROFILE_GRAPH_URL = `https://app.blackfire.io/envs/env1/profiles/${PROFILE_UUID}/graph`;
 
 export const BLACKFIRE_TRANSACTION = 'App\\Controller\\HomeController::index';
 export const CONPROF_APP = 'app';
-const GRAPH_URL = `https://blackfire.io/profiles/${PROFILE_UUID}/graph`;
 
 const frame = (name: string, filename: string | null, line: number | null): string =>
   JSON.stringify({ filename, name, line });
@@ -273,24 +273,31 @@ export function handleObservabilityRead(
         },
       });
     case '/observability/profiles': {
-      // The API applies start_date and end_date each alone, bounds included.
+      // The API applies start_date and end_date each alone, bounds included, then pages the result.
       const createdAt = new Date();
       const start = params.get('start_date');
       const end = params.get('end_date');
       const inRange =
         (start === null || createdAt >= new Date(start)) &&
         (end === null || createdAt <= new Date(end));
-      const profiles = inRange
-        ? [
-            {
-              uuid: PROFILE_UUID,
-              created_at: createdAt.toISOString(),
-              agent: { env_uuid: '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f' },
-              _links: { graph_url: { href: GRAPH_URL, type: 'text/html' } },
+      const all = inRange
+        ? [PROFILE_UUID, SECOND_PROFILE_UUID].map(uuid => ({
+            uuid,
+            created_at: createdAt.toISOString(),
+            agent: { env_uuid: '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f' },
+            _links: {
+              graph_url: { href: `https://blackfire.io/profiles/${uuid}/graph`, type: 'text/html' },
             },
-          ]
+          }))
         : [];
-      return ok({ page: 1, pages: profiles.length, total: profiles.length, profiles });
+      const perPage = Number(params.get('items_per_page') ?? 30);
+      const page = Number(params.get('page') ?? 1);
+      return ok({
+        page,
+        pages: Math.ceil(all.length / perPage),
+        total: all.length,
+        profiles: all.slice((page - 1) * perPage, page * perPage),
+      });
     }
     case '/observability/profiles/recommendations':
       return ok({
