@@ -272,19 +272,26 @@ export function handleObservabilityRead(
           data: [{ transaction: BLACKFIRE_TRANSACTION, impact: 0.42, _links: link('profiles') }],
         },
       });
-    case '/observability/profiles':
-      return ok({
-        page: 1,
-        pages: 1,
-        total: 1,
-        profiles: [
-          {
-            uuid: PROFILE_UUID,
-            agent: { env_uuid: '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f' },
-            _links: { graph_url: { href: GRAPH_URL, type: 'text/html' } },
-          },
-        ],
-      });
+    case '/observability/profiles': {
+      // The API applies start_date and end_date each alone, bounds included.
+      const createdAt = new Date();
+      const start = params.get('start_date');
+      const end = params.get('end_date');
+      const inRange =
+        (start === null || createdAt >= new Date(start)) &&
+        (end === null || createdAt <= new Date(end));
+      const profiles = inRange
+        ? [
+            {
+              uuid: PROFILE_UUID,
+              created_at: createdAt.toISOString(),
+              agent: { env_uuid: '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f' },
+              _links: { graph_url: { href: GRAPH_URL, type: 'text/html' } },
+            },
+          ]
+        : [];
+      return ok({ page: 1, pages: profiles.length, total: profiles.length, profiles });
+    }
     case '/observability/profiles/recommendations':
       return ok({
         recommendations: [{ title: 'Enable OPcache', profile_uuid: PROFILE_UUID, _links: {} }],
