@@ -19,6 +19,8 @@ const SECRET_HEADERS = new Set(['authorization', 'upsun-api-token', 'cookie']);
 const JWT_PATTERN = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
 // The Upsun SDK appends the response body to a ResponseError message: `HTTP 500 Internal Server Error – <body>`.
 const RESPONSE_BODY_PATTERN = /^(HTTP \d{3} [^–\n]*?) – [\s\S]*$/;
+// V8's JSON.parse error quotes the start of the text it could not parse, for example an API response body.
+const JSON_EXCERPT_PATTERN = /, (?:\.\.\.)?"[\s\S]*"(?:\.\.\.)? is not valid JSON/g;
 
 // Tool arguments and API bodies hold customer data: collect none of it.
 const DATA_COLLECTION = {
@@ -76,8 +78,10 @@ export function isReportable(error: unknown): boolean {
   return status === undefined || status >= 500;
 }
 
-function filterJwt(text: string | undefined): string | undefined {
-  return text?.replace(JWT_PATTERN, '[Filtered]');
+function filterText(text: string | undefined): string | undefined {
+  return text
+    ?.replace(JSON_EXCERPT_PATTERN, ', "[Filtered]" is not valid JSON')
+    .replace(JWT_PATTERN, '[Filtered]');
 }
 
 /** Drops the event of an error that is not reportable, and removes secrets, personal data and API bodies. */
@@ -98,9 +102,9 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
       }
     }
   }
-  event.message = filterJwt(event.message);
+  event.message = filterText(event.message);
   for (const exception of event.exception?.values ?? []) {
-    exception.value = filterJwt(exception.value?.replace(RESPONSE_BODY_PATTERN, '$1'));
+    exception.value = filterText(exception.value?.replace(RESPONSE_BODY_PATTERN, '$1'));
   }
   return event;
 }

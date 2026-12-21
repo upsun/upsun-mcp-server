@@ -17,6 +17,7 @@ const environmentsPath = `${projectPath}/environments`;
 
 afterEach(() => {
   h.api.faults.clear();
+  h.api.rawReplies.clear();
   sink.envelopes.length = 0;
 });
 
@@ -180,6 +181,25 @@ describe('Sentry error reports', () => {
     expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
       'list-environment',
     ]);
+  });
+
+  // JSON.parse quotes the start of the text that it cannot parse.
+  it('sends the event of an API reply that is not JSON without the reply text', async () => {
+    h.api.rawReplies.set(
+      `${environmentsPath}/${SEED.environmentName}/observability/logs/query`,
+      'DEMO_CUSTOMER_DATA'
+    );
+    const now = Date.now();
+    await h.session.callError('query-environment-log', {
+      project_id: SEED.projectId,
+      environment_name: SEED.environmentName,
+      from: new Date(now - 3600 * 1000).toISOString(),
+      to: new Date(now).toISOString(),
+    });
+
+    const [event] = await sink.settledEvents(1);
+    expect(event.tags).toMatchObject({ tool: 'query-environment-log' });
+    expect(sink.envelopes.join('\n')).not.toContain('DEMO_CUSTOMER_DATA');
   });
 
   // The 404 call comes first: if it sent an event, the sink would get it before the 500 event.

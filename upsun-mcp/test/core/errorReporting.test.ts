@@ -118,6 +118,36 @@ describe('scrubEvent', () => {
     expect(scrubbed?.exception?.values?.[0].value).toBe('cannot verify [Filtered]');
   });
 
+  // A body that is not JSON, in a successful API response, makes JSON.parse quote it.
+  it('removes the text that a JSON.parse error quotes, short or cut, alone or wrapped', () => {
+    const parseError = (text: string): string => {
+      try {
+        JSON.parse(text);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error('parsed');
+    };
+    const values = [
+      parseError('DEMO_CUSTOMER_DATA'),
+      parseError(`${'x'.repeat(40)}DEMO_CUSTOMER_DATA${'y'.repeat(40)}`),
+      `Could not read the profile p1: ${parseError('DEMO "quoted" DATA')}`,
+    ];
+    const scrubbed = scrubEvent(
+      event({
+        message: values[0],
+        exception: { values: values.map(value => ({ type: 'SyntaxError', value })) },
+      }),
+      { originalException: new SyntaxError(values[0]) }
+    );
+    const text = JSON.stringify(scrubbed);
+    expect(text).not.toContain('DEMO');
+    expect(text).not.toContain('xxxx');
+    expect(scrubbed?.exception?.values?.[2].value).toBe(
+      `Could not read the profile p1: Unexpected token 'D', "[Filtered]" is not valid JSON`
+    );
+  });
+
   it('removes the API response body from an upstream error message', () => {
     const scrubbed = scrubEvent(
       event({

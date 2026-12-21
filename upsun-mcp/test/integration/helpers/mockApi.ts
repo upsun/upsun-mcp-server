@@ -98,6 +98,8 @@ export class MockApi {
   signatureDelayMs = 0;
   /** Paths that answer with this status instead of their usual reply. */
   readonly faults = new Map<string, number>();
+  /** Paths that answer 200 with this text instead of their usual reply. */
+  readonly rawReplies = new Map<string, string>();
   private server?: Server;
   private privateKey?: CryptoKey;
   private jwk?: JWK;
@@ -358,6 +360,11 @@ export class MockApi {
     const fault = this.faults.get(path);
     if (fault) {
       return send(res, fault, { status: 'error', code: fault, title: 'Mock fault', message: '' });
+    }
+    const rawReply = this.rawReplies.get(path);
+    if (rawReply !== undefined) {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(rawReply);
+      return;
     }
 
     const logs = path.match(
