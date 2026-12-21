@@ -146,6 +146,7 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     projectId,
     environmentName,
     primaryRoute,
+    blackfireTarget: primaryRoute,
     activityId: activity?.id,
     backupId,
     certificateId,

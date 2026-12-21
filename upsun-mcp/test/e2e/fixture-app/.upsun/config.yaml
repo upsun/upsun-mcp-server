@@ -1,9 +1,11 @@
 applications:
   app:
-    type: 'python:3.12'
+    type: 'php:8.5'
     web:
-      commands:
-        start: 'python -m http.server $PORT'
+      locations:
+        '/':
+          root: ''
+          passthru: '/index.php'
 routes:
   'https://{default}/':
     type: upstream
