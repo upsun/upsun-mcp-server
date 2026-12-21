@@ -296,6 +296,8 @@ const CASES: ToolCase[] = [
     name: 'list-environment-profiles with one profile on each page',
     tool: 'list-environment-profiles',
     args: f => ({ ...env(f), items_per_page: 1 }),
+    // With no profile, the page count does not show the page size.
+    needs: 'profileUuid',
     observability: true,
     check: text => {
       const body = json(text) as { profiles: unknown[]; pages: number; total: number };
