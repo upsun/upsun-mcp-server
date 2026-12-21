@@ -8,6 +8,7 @@ import {
   isReportable,
   reportError,
   scrubEvent,
+  stackParser,
 } from '../../src/core/errorReporting.js';
 
 const JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2lnbmF0dXJl';
@@ -192,6 +193,7 @@ describe('reportError', () => {
       defaultIntegrations: false,
       integrations: [Sentry.linkedErrorsIntegration()],
       sendClientReports: false,
+      stackParser,
       beforeSend: sent => {
         events.push(sent);
         return null;
@@ -226,6 +228,30 @@ describe('reportError', () => {
     );
     reportError(new Error('Could not read the profile', { cause }), { tool: 'profile' });
     expect(events[0].exception?.values).toHaveLength(2);
+    expect(frames()).not.toContain('acme-private-org');
+  });
+
+  // LinkedErrors reads the root and 5 causes.
+  it('sends no stack frame from the API body of an upstream error as the 5th cause', () => {
+    let error: Error = new ResponseError(
+      new Response('', { status: 500 }),
+      `HTTP 500 Internal – ${body}`
+    );
+    for (let depth = 0; depth < 5; depth++) {
+      error = new Error(`wrapper ${depth}`, { cause: error });
+    }
+    reportError(error, { tool: 'profile' });
+    expect(events[0].exception?.values).toHaveLength(6);
+    expect(frames()).not.toContain('acme-private-org');
+  });
+
+  it('sends no stack frame from the API body of an upstream error in an AggregateError', () => {
+    const upstream = new ResponseError(
+      new Response('', { status: 500 }),
+      `HTTP 500 Internal – ${body}`
+    );
+    reportError(new AggregateError([upstream], 'all failed'), { tool: 'profile' });
+    expect(events[0].exception?.values?.length).toBeGreaterThan(1);
     expect(frames()).not.toContain('acme-private-org');
   });
 });
@@ -263,6 +289,9 @@ describe('initSentry', () => {
       expect(options?.tracesSampleRate).toBeUndefined();
       expect(options?.tracePropagationTargets).toEqual([]);
       expect(Sentry.getClient()?.getIntegrationByName('ProcessSession')).toBeUndefined();
+      // Every capture path, the crash handlers too, parses stacks with it.
+      const { stackParser } = await import('../../src/core/errorReporting.js');
+      expect(options?.stackParser).toBe(stackParser);
     } finally {
       await closeSentry(100);
     }

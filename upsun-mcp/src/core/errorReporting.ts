@@ -109,6 +109,27 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
   return event;
 }
 
+const FRAME_LINE = /^\s*at /;
+
+/**
+ * Parses only the frame lines at the end of a stack. The default parser also reads a message line with
+ * "at " as a frame, before beforeSend runs: the API body of a ResponseError would reach Sentry.
+ * A message whose last lines look like frames still gives frames.
+ */
+export const stackParser: typeof Sentry.defaultStackParser = (
+  stack,
+  skipFirstLines,
+  framesToPop
+) => {
+  const lines = stack.split('\n');
+  let start = lines.length;
+  while (start > 1 && FRAME_LINE.test(lines[start - 1])) {
+    start--;
+  }
+  const frames = [lines[0], ...lines.slice(start)].join('\n');
+  return Sentry.defaultStackParser(frames, skipFirstLines, framesToPop);
+};
+
 /** Starts Sentry when a DSN is set. Call it before Express loads. */
 export function initSentry(): void {
   if (!sentryConfig.enabled) {
@@ -130,33 +151,13 @@ export function initSentry(): void {
     // Breadcrumbs would carry the console output of every library to Sentry.
     maxBreadcrumbs: 0,
     dataCollection: DATA_COLLECTION,
+    stackParser,
     beforeSend: scrubEvent,
   });
 }
 
-// Sentry parses stack frames from each line of the stack, the message lines too, before beforeSend runs.
-function cutResponseBodies(error: unknown): void {
-  // Sentry's LinkedErrors integration reads at most 5 errors of the cause chain.
-  for (
-    let item = error, depth = 0;
-    item instanceof Error && depth < 5;
-    item = item.cause, depth++
-  ) {
-    if (item instanceof ResponseError && item.stack) {
-      item.stack = item.stack.replace(
-        item.message,
-        item.message.replace(RESPONSE_BODY_PATTERN, '$1')
-      );
-    }
-  }
-}
-
-/**
- * Sends an error to Sentry. The tags name the tool or the component, never its arguments.
- * The stack of each ResponseError in the error and its causes loses the API body; the message keeps it.
- */
+/** Sends an error to Sentry. The tags name the tool or the component, never its arguments. */
 export function reportError(error: unknown, tags: Record<string, string>): void {
-  cutResponseBodies(error);
   Sentry.captureException(error, { tags });
 }
 
