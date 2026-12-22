@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 const ENTRYPOINT = join(dirname(fileURLToPath(import.meta.url)), '../../../build/index.js');
 
@@ -86,6 +87,21 @@ export class ServerProcess {
 
   resumeStdout(): void {
     this.child.stdout?.resume();
+  }
+
+  /** Waits for a line of the server's log that contains the text, and returns the line. */
+  async logLine(text: string, timeoutMs = 5_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      // The last item is a line that the server has not finished.
+      const lines = stripVTControlCharacters(this.output).split('\n').slice(0, -1);
+      const line = lines.find(l => l.includes(text));
+      if (line !== undefined) {
+        return line;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error(`No log line with "${text}" after ${timeoutMs} ms:\n${this.output}`);
   }
 
   /** Sends SIGTERM and returns the exit code, or null when the server had to be killed after 8 s. */

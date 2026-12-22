@@ -40,13 +40,19 @@ function handleHttpError(
     return;
   }
   const status = httpStatus(error) ?? 500;
+  const { type, stack } = (error ?? {}) as { type?: unknown; stack?: unknown };
+  if (status < 500) {
+    // Do not log the message or the error: they can hold the request body, with secrets.
+    coreLog.warn(`HTTP ${status}: ${type ?? 'client error'}`);
+  } else {
+    coreLog.error(`HTTP ${status}: ${stack ?? error}`);
+  }
   const message =
     status < 500 && error instanceof Error && error.message
       ? error.message
       : (STATUS_CODES[status] ?? 'Unknown error');
   // body-parser sets this type when the body is not valid JSON.
-  const isParseError = (error as { type?: unknown } | null)?.type === 'entity.parse.failed';
-  const code = isParseError ? ProtocolErrorCode.ParseError : -32000;
+  const code = type === 'entity.parse.failed' ? ProtocolErrorCode.ParseError : -32000;
   res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
 }
 

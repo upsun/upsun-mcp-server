@@ -13,6 +13,8 @@ import { GatewayServer } from '../../../src/core/gateway.js';
 import { HttpTransport, isClientRejection } from '../../../src/core/transport/http.js';
 import { JwtTokenVerifier, WritableMode } from '../../../src/core/authentication.js';
 import { ToolWrapper } from '../../../src/core/helper.js';
+import { logger } from '../../../src/core/logger.js';
+import type { Logger } from '../../../src/core/logger.js';
 import { createTestAuth } from '../../helpers/jwt.js';
 import type { TestAuth } from '../../helpers/jwt.js';
 
@@ -466,7 +468,8 @@ describe('HttpTransport Sentry reports', () => {
     expect(events).toEqual([]);
   });
 
-  it('reports an unexpected error of the HTTP layer', async () => {
+  it('reports and logs an unexpected error of the HTTP layer', async () => {
+    const logError = jest.spyOn(Object.getPrototypeOf(logger) as Logger, 'error');
     const handle = jest
       .spyOn(HttpTransport.prototype, 'handle')
       .mockRejectedValue(new Error('http fault'));
@@ -477,7 +480,11 @@ describe('HttpTransport Sentry reports', () => {
       expect(res.status).toBe(500);
       await Sentry.flush(1000);
       expect(events.map(event => event.tags?.component)).toEqual(['http']);
+      expect(logError).toHaveBeenCalledWith(
+        expect.stringMatching(/^HTTP 500: Error: http fault\n/)
+      );
     } finally {
+      logError.mockRestore();
       handle.mockRestore();
     }
   });

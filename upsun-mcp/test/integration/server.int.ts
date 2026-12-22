@@ -75,6 +75,17 @@ it('answers a request body that is too large with a JSON-RPC error and no server
   });
 });
 
+it('logs a malformed request body by its error type, without the body', async () => {
+  const response = await fetch(h.server.mcpUrl, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${h.token}`, 'content-type': 'application/json' },
+    body: 'secret-key',
+  });
+
+  expect(response.status).toBe(400);
+  expect(await h.server.logLine('HTTP 400')).toMatch(/HTTP 400: entity\.parse\.failed$/);
+});
+
 it('list-activity sends the environment, type, count and starts_at to the API', async () => {
   await h.session.callText('list-activity', {
     project_id: SEED.projectId,
