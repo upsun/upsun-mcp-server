@@ -7,7 +7,7 @@ import { addSpanEvent } from './telemetry.js';
 import { createLogger } from './logger.js';
 import { LruCache } from './lruCache.js';
 import { reportWarning } from './errorReporting.js';
-import { checkOutput, OUTPUT_SCHEMAS } from './outputSchemas.js';
+import { checkOutput, outputSchemaFor } from './outputSchemas.js';
 import type { Finding } from './outputSchemas.js';
 
 const log = createLogger('MCP:OutputShadow');
@@ -42,20 +42,22 @@ export class OutputShadow {
    */
   validate(tool: string, params: unknown, result: unknown): Finding[] {
     try {
-      if (!OUTPUT_SCHEMAS.has(tool) || (params as { full?: unknown })?.full === true) {
+      const args = (params ?? {}) as Record<string, unknown>;
+      if (args.full === true || !outputSchemaFor(tool, args)) {
         return [];
       }
       const text = outputText(result);
       if (text === undefined || text.length > MAX_TEXT_LENGTH) {
         return [];
       }
-      const findings = checkOutput(tool, JSON.parse(text));
+      const findings = checkOutput(tool, JSON.parse(text), args);
       for (const finding of findings) {
         addSpanEvent('tool.output.mismatch', { tool, ...definedAttributes(finding) });
       }
       return findings.filter(finding => this.report(tool, finding));
     } catch (error) {
-      log.debug(`Output check of ${tool} failed:`, error);
+      // A schema that cannot run is a bug of this server, not of the API.
+      log.warn(`Output check of ${tool} failed:`, error);
       return [];
     }
   }

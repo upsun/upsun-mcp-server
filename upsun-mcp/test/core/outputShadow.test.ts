@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/node';
 import type { ErrorEvent } from '@sentry/node';
 import { scrubEvent } from '../../src/core/errorReporting.js';
 import { OutputShadow, REPORT_WINDOW_MS } from '../../src/core/outputShadow.js';
-import { OUTPUT_SCHEMAS } from '../../src/core/outputSchemas.js';
+import { outputSchemaFor } from '../../src/core/outputSchemas.js';
 
 function backup(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -136,7 +136,7 @@ describe('OutputShadow', () => {
       { ...PARAMS, full: true },
       result([backup({ size_used: 'x' })]),
     ],
-    ['a tool with no schema', 'info-project', PARAMS, result({ size_used: 'x' })],
+    ['a tool with no schema', 'get-activity-log', PARAMS, result({ size_used: 'x' })],
     [
       'an error result',
       'list-backup',
@@ -162,7 +162,7 @@ describe('OutputShadow', () => {
   });
 
   it('leaves the result unchanged when the schema check throws', () => {
-    const schema = OUTPUT_SCHEMAS.get('list-backup');
+    const schema = outputSchemaFor('list-backup');
     if (!schema) {
       throw new Error('no list-backup schema');
     }

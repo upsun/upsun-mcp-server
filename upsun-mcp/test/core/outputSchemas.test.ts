@@ -2,7 +2,12 @@ import { describe, expect, it } from '@jest/globals';
 import { z } from 'zod';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { BackupFromJSON } from 'upsun-sdk-node/dist/model/Backup.js';
-import { checkOutput, OUTPUT_SCHEMAS } from '../../src/core/outputSchemas.js';
+import {
+  checkOutput,
+  hasOutputSchema,
+  outputSchemaFor,
+  TOOL_OUTPUTS,
+} from '../../src/core/outputSchemas.js';
 
 /** A backup as the API sends it: snake_case, microsecond offsets, HAL links. */
 function rawBackup(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -34,7 +39,7 @@ function getBackupOutput(overrides: Record<string, unknown> = {}): unknown {
 }
 
 function schema(tool: string) {
-  const entry = OUTPUT_SCHEMAS.get(tool);
+  const entry = outputSchemaFor(tool);
   if (!entry) {
     throw new Error(`no schema for ${tool}`);
   }
@@ -55,8 +60,8 @@ describe('checkOutput on a valid output', () => {
   });
 
   it('throws for a tool that has no schema', () => {
-    expect(() => checkOutput('info-project', {})).toThrow(
-      'No output schema for the tool info-project'
+    expect(() => checkOutput('get-activity-log', {})).toThrow(
+      'No output schema for the tool get-activity-log'
     );
   });
 });
@@ -141,6 +146,16 @@ describe('checkOutput violations', () => {
   });
 });
 
+describe('checkOutput in a oneOf', () => {
+  // list-domain items are a oneOf of the production and replacement domain schemas.
+  it('names the fields of the closest member, not the union', () => {
+    const findings = checkOutput('list-domain', [{ type: 'production' }]);
+    expect(findings.length).toBeGreaterThan(0);
+    expect(findings.every(f => f.code !== 'invalid_union')).toBe(true);
+    expect(findings.every(f => f.path.startsWith('$[*].'))).toBe(true);
+  });
+});
+
 describe('checkOutput drift', () => {
   it('reports a field that the spec does not know as drift', () => {
     expect(checkOutput('list-backup', [rawBackup({ region: 'eu-5' })])).toEqual([
@@ -178,5 +193,37 @@ describe('the open schemas as JSON Schema', () => {
     expect(check('list-backup', [rawBackup()])).toBe(true);
     expect(check('get-backup', getBackupOutput())).toBe(true);
     expect(check('list-backup', [rawBackup({ size_used: '512' })])).toBe(false);
+  });
+});
+
+describe('the schema of every tool', () => {
+  // The $ref schemas build lazily, on the first parse: parse each one to find a schema that cannot run.
+  it.each(
+    [...TOOL_OUTPUTS].flatMap(([tool, output]) =>
+      typeof output.operation === 'string'
+        ? [[tool, {}]]
+        : Object.keys(output.operation.operations).map(value => [
+            tool,
+            { [(output.operation as { param: string }).param]: value },
+          ])
+    ) as [string, Record<string, unknown>][]
+  )('builds and runs for %s %j', (tool, params) => {
+    const schema = outputSchemaFor(tool, params);
+    expect(schema).toBeDefined();
+    for (const value of [{}, [], null, 'x']) {
+      expect(() => schema?.open.safeParse(value)).not.toThrow();
+      expect(() => schema?.strict.safeParse(value)).not.toThrow();
+      expect(() => checkOutput(tool, value, params)).not.toThrow();
+    }
+  });
+
+  it('gives no schema for an argument value that picks no operation', () => {
+    expect(outputSchemaFor('get-environment-resources', { view: 'other' })).toBeUndefined();
+    expect(outputSchemaFor('get-environment-resources', {})).toBeUndefined();
+  });
+
+  it('gives no schema for a tool that builds its own output', () => {
+    expect(hasOutputSchema('get-environment-deployment')).toBe(false);
+    expect(hasOutputSchema('query-environment-log')).toBe(false);
   });
 });

@@ -228,7 +228,7 @@ describe('Sentry error reports', () => {
     // The second call finds the same violations: the server reports them once per hour.
     await h.session.callText('list-backup', args);
 
-    const events = await sink.settledEvents(1);
+    const events = await sink.settledEvents(1, () => sink.warnings);
     expect(events.length).toBeGreaterThan(0);
     for (const event of events) {
       expect(event.level).toBe('warning');

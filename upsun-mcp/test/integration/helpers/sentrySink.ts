@@ -40,6 +40,15 @@ export class SentrySink {
 
   /** The error events of all envelopes, in order. */
   get events(): SentryEvent[] {
+    return this.allEvents.filter(event => event.level !== 'warning');
+  }
+
+  /** The warning events (output schema violations) of all envelopes, in order. */
+  get warnings(): SentryEvent[] {
+    return this.allEvents.filter(event => event.level === 'warning');
+  }
+
+  private get allEvents(): SentryEvent[] {
     return this.items
       .filter(item => item.type === 'event')
       .map(item => item.payload as SentryEvent);
@@ -64,22 +73,29 @@ export class SentrySink {
     await new Promise(resolve => this.server?.close(resolve));
   }
 
-  /** Waits until the sink has `count` events. */
-  async waitForEvents(count: number, timeoutMs = 10_000): Promise<SentryEvent[]> {
+  /** Waits until the sink has `count` events of the selected kind (errors by default). */
+  async waitForEvents(
+    count: number,
+    timeoutMs = 10_000,
+    select: () => SentryEvent[] = () => this.events
+  ): Promise<SentryEvent[]> {
     const deadline = Date.now() + timeoutMs;
-    while (this.events.length < count) {
+    while (select().length < count) {
       if (Date.now() > deadline) {
-        throw new Error(`Sentry sink got ${this.events.length} events, expected ${count}`);
+        throw new Error(`Sentry sink got ${select().length} events, expected ${count}`);
       }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    return this.events;
+    return select();
   }
 
   /** Waits for `count` events, then a little more, so that a late or duplicate event is in the result. */
-  async settledEvents(count: number): Promise<SentryEvent[]> {
-    await this.waitForEvents(count);
+  async settledEvents(
+    count: number,
+    select: () => SentryEvent[] = () => this.events
+  ): Promise<SentryEvent[]> {
+    await this.waitForEvents(count, 10_000, select);
     await new Promise(resolve => setTimeout(resolve, 500));
-    return this.events;
+    return select();
   }
 }
