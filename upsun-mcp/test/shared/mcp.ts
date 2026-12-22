@@ -1,16 +1,18 @@
 import {
   Client,
   StreamableHTTPClientTransport,
+  type AuthProvider,
   type CallToolResult,
 } from '@modelcontextprotocol/client';
 
-/** An MCP client session over Streamable HTTP, with a bearer token or other auth headers. */
+/** An MCP client session over Streamable HTTP, with a bearer token, a token provider or other auth headers. */
 export class McpSession {
   private constructor(private readonly client: Client) {}
 
   static async open(
     mcpUrl: string,
-    token: string | undefined,
+    /** With a provider, the client asks for a new token after a 401 and sends the request again. */
+    auth: string | AuthProvider | undefined,
     headers: Record<string, string> = {},
     /** Speak protocol revision 2026-07-28 instead of the 2025 era. */
     modern = false
@@ -20,7 +22,13 @@ export class McpSession {
       modern ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : undefined
     );
     const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
-      requestInit: { headers: { ...headers, ...(token && { Authorization: `Bearer ${token}` }) } },
+      ...(typeof auth === 'object' && { authProvider: auth }),
+      requestInit: {
+        headers: {
+          ...headers,
+          ...(typeof auth === 'string' && { Authorization: `Bearer ${auth}` }),
+        },
+      },
     });
     await client.connect(transport);
     return new McpSession(client);
@@ -121,6 +129,21 @@ export const DERIVED_BAD_TOKENS: [string, (token: string) => string | undefined]
       const [header, payload, signature] = token.split('.');
       return `${header}.${payload}.${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
     },
+  ],
+];
+
+/**
+ * Request bodies that the HTTP layer refuses: name, body, content type, status and JSON-RPC code.
+ * Malformed JSON is not here: on a deployed server, a proxy answers it before the application.
+ */
+export const REFUSED_BODIES: [string, string, string, number, number][] = [
+  ['an unknown charset', '{}', 'application/json; charset=nope', 415, -32000],
+  [
+    'a body that is too large',
+    JSON.stringify('x'.repeat(200 * 1024)),
+    'application/json',
+    413,
+    -32000,
   ],
 ];
 

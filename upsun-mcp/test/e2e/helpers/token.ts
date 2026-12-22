@@ -29,3 +29,21 @@ export function cliAccessToken(cli: string): string {
   }
   return token;
 }
+
+/** Makes the CLI replace an access token that the platform refused, and returns the new token. */
+export async function renewCliAccessToken(cli: string, refused: string): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      // The CLI renews its token when the API answers 401; auth:token alone prints the cached one.
+      execFileSync(cli, ['api:curl', '/users/me'], { stdio: 'ignore' });
+    } catch {
+      // The renewal can fail just after the revocation: try again.
+    }
+    const token = cliAccessToken(cli);
+    if (token !== refused) {
+      return token;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+  }
+  throw new Error(`${cli} did not renew its access token`);
+}

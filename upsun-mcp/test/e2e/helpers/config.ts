@@ -23,6 +23,8 @@ export interface E2eConfig {
   environmentName: string;
   /** Skips the log, Observability and profiling tools: their endpoints fail on staging. */
   skipObservability: boolean;
+  /** Runs the create-project test, which creates and deletes a real project. */
+  createProject: boolean;
 }
 
 function flag(name: string): boolean {
@@ -49,6 +51,10 @@ export function loadConfig(): E2eConfig {
   if (!Object.hasOwn(TARGETS, target)) {
     throw new Error(`MCP_E2E_TARGET must be one of: ${Object.keys(TARGETS).join(', ')}`);
   }
+  const createProject = flag('MCP_E2E_CREATE_PROJECT');
+  if (createProject && target !== 'staging') {
+    throw new Error('MCP_E2E_CREATE_PROJECT creates a real project: use it on staging only.');
+  }
   const defaults = TARGETS[target];
   const serverUrl = (process.env.MCP_E2E_URL || defaults.serverUrl).replace(/\/+$/, '');
 
@@ -64,5 +70,6 @@ export function loadConfig(): E2eConfig {
     ),
     environmentName: process.env.MCP_E2E_ENVIRONMENT || 'main',
     skipObservability: flag('MCP_E2E_SKIP_OBSERVABILITY'),
+    createProject,
   };
 }

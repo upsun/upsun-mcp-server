@@ -17,6 +17,7 @@ import { logger } from '../../../src/core/logger.js';
 import type { Logger } from '../../../src/core/logger.js';
 import { createTestAuth } from '../../helpers/jwt.js';
 import type { TestAuth } from '../../helpers/jwt.js';
+import { REFUSED_BODIES } from '../../shared/mcp.js';
 
 /** Adapter whose server has one tool that fails with an upstream 401. */
 class StubAdapter {
@@ -265,15 +266,8 @@ describe('HttpTransport', () => {
   });
 
   it.each([
-    ['malformed JSON', '{not json', 'application/json', 400, -32700],
-    ['an unknown charset', '{}', 'application/json; charset=nope', 415, -32000],
-    [
-      'a body that is too large',
-      JSON.stringify('x'.repeat(200 * 1024)),
-      'application/json',
-      413,
-      -32000,
-    ],
+    ...REFUSED_BODIES,
+    ['malformed JSON', '{not json', 'application/json', 400, -32700] as const,
   ])('should answer %s with a JSON-RPC error', async (_, body, contentType, status, code) => {
     const res = await request(gateway.app).post('/mcp').set('content-type', contentType).send(body);
 
