@@ -55,6 +55,21 @@ export const toPinoLevel = (level: LogLevel): pino.LevelWithSilent => {
   }
 };
 
+// Bounds a chain of causes that loops.
+const MAX_CAUSES = 5;
+
+/** Keeps only these fields: an SDK error also carries the API request and response. */
+function serializeError(error: Error, causesLeft = MAX_CAUSES): Record<string, unknown> {
+  const { name, message, stack, cause } = error;
+  return {
+    type: name,
+    message,
+    stack,
+    ...(cause instanceof Error &&
+      causesLeft > 0 && { cause: serializeError(cause, causesLeft - 1) }),
+  };
+}
+
 /** Production format: one JSON object per line. Upsun Logs reads `level` and `msg`. */
 export const jsonOptions: pino.LoggerOptions = {
   // Upsun already adds the instance to each line.
@@ -62,8 +77,8 @@ export const jsonOptions: pino.LoggerOptions = {
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: { level: label => ({ level: label }) },
   serializers: {
-    // Only these fields: an SDK error also carries the API request and response.
-    err: (err: Error) => ({ type: err.name, message: err.message, stack: err.stack }),
+    err: (err: Error) => serializeError(err),
+    args: (args: unknown[]) => args.map(arg => (arg instanceof Error ? serializeError(arg) : arg)),
   },
 };
 
@@ -89,7 +104,7 @@ const basePinoLogger =
         },
       });
 
-/** Pino serializes an Error only under `err`: inside `args` it becomes `{}`. */
+/** Puts the first Error in `err`, where pino-pretty also shows it. */
 function toFields(args: unknown[]): { args?: unknown[]; err?: Error } {
   const err = args.find(arg => arg instanceof Error);
   const rest = args.filter(arg => arg !== err);

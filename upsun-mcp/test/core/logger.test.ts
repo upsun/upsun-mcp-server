@@ -66,6 +66,26 @@ describe('production JSON format', () => {
     expect(line).not.toHaveProperty('args');
   });
 
+  it('writes the chain of causes of an error', () => {
+    const root = Object.assign(new Error('ECONNREFUSED'), { response: 'customer data' });
+    const error = new Error('fetch failed', { cause: new Error('connect', { cause: root }) });
+    const { err } = logLine(log => log.error('Failed:', error));
+    expect(err.cause.message).toBe('connect');
+    expect(err.cause.cause).toEqual({ type: 'Error', message: 'ECONNREFUSED', stack: root.stack });
+  });
+
+  it('stops at a chain of causes that loops', () => {
+    const error = new Error('loop');
+    error.cause = error;
+    expect(logLine(log => log.error('Failed:', error)).err.message).toBe('loop');
+  });
+
+  it('writes the second error of a call in the arguments', () => {
+    const line = logLine(log => log.error('Failed:', new Error('first'), new Error('second')));
+    expect(line.err.message).toBe('first');
+    expect(line.args).toEqual([expect.objectContaining({ type: 'Error', message: 'second' })]);
+  });
+
   it('keeps the other arguments next to an error', () => {
     const line = logLine(log => log.error('Failed:', 'reason:', new Error('boom')));
     expect(line.args).toEqual(['reason:']);
