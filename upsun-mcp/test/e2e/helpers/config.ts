@@ -29,7 +29,13 @@ export interface E2eConfig {
 
 /** Fails unless staging Auth issued the token. A server accepts only the tokens of its own Auth. */
 export function requireStagingToken(token: string): void {
-  const { iss } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+  let iss: unknown;
+  try {
+    ({ iss } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()));
+  } catch {
+    // The caught error is not passed on: it quotes a part of the token.
+    throw new Error('The access token is not a JWT.');
+  }
   if (iss !== TARGETS.staging.authUrl) {
     throw new Error(`This test writes to staging only, but the issuer of the token is ${iss}.`);
   }
