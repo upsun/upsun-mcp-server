@@ -49,17 +49,20 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
 
   afterAll(async () => {
     const errors: unknown[] = [];
+    let projects: { id: string }[] = [];
     try {
-      for (const { id } of organizationId ? await createdProjects() : []) {
-        await session!
-          .callText('delete-project', { project_id: id })
-          .catch(error => errors.push(`project ${id}: ${error}`));
-      }
-    } finally {
-      await session?.close();
+      projects = organizationId ? await createdProjects() : [];
+    } catch (error) {
+      errors.push(error);
     }
+    for (const { id } of projects) {
+      await session!
+        .callText('delete-project', { project_id: id })
+        .catch(error => errors.push(`project ${id}: ${error}`));
+    }
+    await session?.close();
     if (errors.length > 0) {
-      throw new Error(`Delete these projects by hand. ${errors.join('; ')}`);
+      throw new Error(`Delete the projects named ${title} by hand. ${errors.join('; ')}`);
     }
   });
 
