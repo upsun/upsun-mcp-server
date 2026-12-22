@@ -965,8 +965,8 @@ With `NODE_ENV=production`, each log line is a JSON object (`level`, `time`, `co
 Upsun Logs reads its severity. With any other value, the lines are colored text for a terminal.
 
 On Upsun, `upsun-mcp/.environment` sets `NODE_ENV=production` at runtime, with `LOG_LEVEL=INFO` on production and
-`LOG_LEVEL=DEBUG` on the other environments. To change the level of one environment, set the `env:LOG_LEVEL` variable on it.
-DEBUG lines name projects, environments and hosts.
+`LOG_LEVEL=DEBUG` on the other environments. To change the level of one environment, set the `env:LOG_LEVEL` variable on it
+with `--inheritable false`; by default, its child environments get the value too. DEBUG lines name projects, environments and hosts.
 
 ### Error Monitoring
 
