@@ -4,13 +4,26 @@ import { ServerProcess } from './helpers/server.js';
 // Nothing listens there: these tests call no tool.
 const NO_API = 'http://127.0.0.1:9';
 
-describe('production logs', () => {
-  let server: ServerProcess | undefined;
-
-  afterEach(async () => {
-    await server?.stop();
+function listTools(server: ServerProcess, headers: Record<string, string> = {}): Promise<Response> {
+  return fetch(server.mcpUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'upsun-api-token': 'test-key',
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   });
+}
 
+let server: ServerProcess | undefined;
+
+afterEach(async () => {
+  await server?.stop();
+});
+
+describe('production logs', () => {
   // DEBUG gives several lines at shutdown.
   const start = (level = 'DEBUG') =>
     ServerProcess.start(NO_API, { NODE_ENV: 'production', LOG_LEVEL: level });
@@ -32,15 +45,7 @@ describe('production logs', () => {
 
   it('writes no line for a request at INFO level', async () => {
     server = await start('INFO');
-    const response = await fetch(server.mcpUrl, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'upsun-api-token': 'test-key',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-    });
+    const response = await listTools(server);
     expect(await response.json()).toHaveProperty('result.tools');
 
     await server.stop();
@@ -54,5 +59,18 @@ describe('production logs', () => {
     server = await start();
     server.closeStdout();
     expect(await server.stop()).toBe(0);
+  });
+});
+
+describe('terminal logs', () => {
+  it('print the error next to its message', async () => {
+    server = await ServerProcess.start(NO_API, { NODE_ENV: 'development' });
+    // The MCP handler reports an error: the body lacks the `_meta` that this revision needs.
+    await listTools(server, { 'mcp-protocol-version': '2026-07-28' });
+    await server.stop();
+
+    const output = server.stdoutLines.join('\n');
+    expect(output).toContain('MCP handler error:');
+    expect(output).toContain('Rejected inbound request');
   });
 });
