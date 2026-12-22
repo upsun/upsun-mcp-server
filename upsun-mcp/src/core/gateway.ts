@@ -1,6 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import * as core from 'express-serve-static-core';
 import express from 'express';
+import { ProtocolErrorCode } from '@modelcontextprotocol/server';
 
 import { McpAdapter } from './adapter.js';
 import {
@@ -43,7 +44,10 @@ function handleHttpError(
     status < 500 && error instanceof Error && error.message
       ? error.message
       : (STATUS_CODES[status] ?? 'Unknown error');
-  res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });
+  // body-parser sets this type when the body is not valid JSON.
+  const isParseError = (error as { type?: unknown } | null)?.type === 'entity.parse.failed';
+  const code = isParseError ? ProtocolErrorCode.ParseError : -32000;
+  res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
 }
 
 /**

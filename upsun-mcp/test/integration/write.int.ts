@@ -217,12 +217,18 @@ describe('write tools with enable-write', () => {
     });
   }
 
-  it('create-project returns the project ID before the project is active', async () => {
-    const result = await h.session.callJson('create-project', {
+  it('list-project finds a new project by its subscription when create-project returns no project ID', async () => {
+    const created = await h.session.callJson('create-project', {
       organization_id: SEED.organizationId,
       name: 'New',
     });
-    expect(result).toMatchObject({ projectId: P, status: 'requested' });
+    expect(created).toMatchObject({ id: SEED.subscriptionId, status: 'requested' });
+    expect(created).not.toHaveProperty('projectId');
+
+    const { items } = await h.session.callJson('list-project', {
+      organization_id: SEED.organizationId,
+    });
+    expect(items).toContainEqual(expect.objectContaining({ id: P, subscriptionId: created.id }));
   });
 
   it('every write tool of tools/list has a case', async () => {

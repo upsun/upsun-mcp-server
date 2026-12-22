@@ -47,7 +47,7 @@ export function registerProject(adapter: McpAdapter): void {
       {
         annotations: { destructiveHint: false },
         description:
-          'Create a new upsun project. Returns before the project is ready, with its `projectId`. Do not call this tool again to wait: call `list-project` until the `status` of the project is `active`.',
+          'Create a new upsun project. Returns its subscription before the project is ready. Do not call this tool again to wait: call `list-project` until the `status` of the project is `active`. The project is the one whose `id` is the returned `projectId`. If there is no `projectId` yet, it is the one whose `subscriptionId` is the returned `id`.',
         inputSchema: {
           organization_id: Schema.organizationId(),
           region_host: z.string().default('eu-5.platform.sh'),

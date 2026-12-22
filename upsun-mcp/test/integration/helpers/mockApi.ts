@@ -491,7 +491,7 @@ function orgProject(): object {
   return {
     id: SEED.projectId,
     organization_id: SEED.organizationId,
-    subscription_id: '1234567',
+    subscription_id: SEED.subscriptionId,
     vendor: 'upsun',
     region: 'eu-5.platform.sh',
     title: 'Mock project',
@@ -510,7 +510,8 @@ function subscription(status: string): object {
     owner: SEED.userId,
     vendor: 'upsun',
     plan: 'upsun/flexible',
-    project_id: SEED.projectId,
+    // The API can set the project ID after the creation.
+    project_id: status === 'active' ? SEED.projectId : null,
     project_title: 'New project',
     project_region: 'eu-5.platform.sh',
     created_at: API_TIME,

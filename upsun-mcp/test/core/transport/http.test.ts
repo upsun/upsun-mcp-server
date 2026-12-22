@@ -263,16 +263,22 @@ describe('HttpTransport', () => {
   });
 
   it.each([
-    ['malformed JSON', '{not json', 'application/json', 400],
-    ['an unknown charset', '{}', 'application/json; charset=nope', 415],
-    ['a body that is too large', JSON.stringify('x'.repeat(200 * 1024)), 'application/json', 413],
-  ])('should answer %s with a JSON-RPC error', async (_, body, contentType, status) => {
+    ['malformed JSON', '{not json', 'application/json', 400, -32700],
+    ['an unknown charset', '{}', 'application/json; charset=nope', 415, -32000],
+    [
+      'a body that is too large',
+      JSON.stringify('x'.repeat(200 * 1024)),
+      'application/json',
+      413,
+      -32000,
+    ],
+  ])('should answer %s with a JSON-RPC error', async (_, body, contentType, status, code) => {
     const res = await request(gateway.app).post('/mcp').set('content-type', contentType).send(body);
 
     expect(res.status).toBe(status);
     expect(res.body).toEqual({
       jsonrpc: '2.0',
-      error: { code: -32000, message: expect.any(String) },
+      error: { code, message: expect.any(String) },
       id: null,
     });
   });
@@ -458,6 +464,22 @@ describe('HttpTransport Sentry reports', () => {
     expect(res.status).toBe(406);
     await Sentry.flush(1000);
     expect(events).toEqual([]);
+  });
+
+  it('reports an unexpected error of the HTTP layer', async () => {
+    const handle = jest
+      .spyOn(HttpTransport.prototype, 'handle')
+      .mockRejectedValue(new Error('http fault'));
+    try {
+      gateway = new GatewayServer(StubAdapter as any, undefined, auth.verifier());
+      const res = await post({}, initialize);
+
+      expect(res.status).toBe(500);
+      await Sentry.flush(1000);
+      expect(events.map(event => event.tags?.component)).toEqual(['http']);
+    } finally {
+      handle.mockRestore();
+    }
   });
 
   // The legacy path throws out of the fetch handler, to the toNodeHandler onerror.
