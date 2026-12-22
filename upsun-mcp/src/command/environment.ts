@@ -268,18 +268,16 @@ export function registerEnvironment(adapter: McpAdapter): void {
    *
    * @param project_id - The project ID containing the environment
    * @param environment_name - The name of the environment to redeploy
-   * @param application_name - The specific application to redeploy (optional)
    */
   if (adapter.isMode()) {
     adapter.server.registerTool(
       'redeploy-environment',
       {
         annotations: { destructiveHint: false },
-        description: 'Redeploy a environment of upsun project',
+        description: 'Redeploy an environment of upsun project, with all its applications',
         inputSchema: {
           project_id: Schema.projectId(),
           environment_name: Schema.environmentName(),
-          application_name: Schema.applicationName().optional(),
         },
       },
       ToolWrapper.trace('redeploy-environment', async ({ project_id, environment_name }) => {

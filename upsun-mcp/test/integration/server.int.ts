@@ -60,6 +60,21 @@ describe('bearer token verification (AI-231)', () => {
   });
 });
 
+it('answers a request body that is too large with a JSON-RPC error and no server path', async () => {
+  const response = await fetch(h.server.mcpUrl, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${h.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ padding: 'x'.repeat(200 * 1024) }),
+  });
+
+  expect(response.status).toBe(413);
+  expect(await response.json()).toEqual({
+    jsonrpc: '2.0',
+    error: { code: -32000, message: 'request entity too large' },
+    id: null,
+  });
+});
+
 it('list-activity sends the environment, type, count and starts_at to the API', async () => {
   await h.session.callText('list-activity', {
     project_id: SEED.projectId,
@@ -254,5 +269,18 @@ describe('Observability results of the mock', () => {
         },
       ],
     });
+  });
+
+  // A 401 with no challenge does not refuse the token: the client must not sign in again.
+  it('list-continuous-profiling-apps gives a tool error when the API answers 401 with no challenge', async () => {
+    const path = `/projects/${SEED.projectId}/environments/${SEED.environmentName}/continuous-profiling`;
+    h.api.faults.set(path, 401);
+    try {
+      expect(await h.session.callError('list-continuous-profiling-apps', env)).toContain(
+        'HTTP 401 Unauthorized'
+      );
+    } finally {
+      h.api.faults.delete(path);
+    }
   });
 });

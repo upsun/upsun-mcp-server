@@ -2,7 +2,6 @@ import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerProject } from '../../src/command/project.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
-import { SubscriptionsApi } from 'upsun-sdk-node';
 
 // Mock the logger module
 const mockLogger = {
@@ -45,11 +44,10 @@ const mockProjectList = [
   mockProject,
   { ...mockProject, id: 'test-project-14', name: 'Another Project' },
 ];
-const mockCreateResult = { id: 'sub-123', status: 'active' };
+const mockCreateResult = { id: 'sub-123', projectId: 'abcdefghijklm', status: 'requested' };
 const mockDeleteResult = { success: true, message: 'Project deleted successfully' };
 
 let toolCallbacks: Record<string, any> = {};
-let mockGetOrgSubscription: jest.SpiedFunction<any>;
 
 describe('Project Command Module', () => {
   const originalEnv = process.env;
@@ -70,9 +68,6 @@ describe('Project Command Module', () => {
     mockClient.projects.delete.mockResolvedValue(mockDeleteResult);
     mockClient.projects.info.mockResolvedValue(mockProject);
     mockClient.projects.list.mockResolvedValue(mockProjectList);
-    mockGetOrgSubscription = jest
-      .spyOn(SubscriptionsApi.prototype, 'getOrgSubscription')
-      .mockResolvedValue({ ...mockProject, status: 'active' });
   });
   afterEach(() => {
     teardownTestEnvironment(originalEnv);
@@ -92,18 +87,7 @@ describe('Project Command Module', () => {
     beforeEach(() => {
       registerProject(mockAdapter);
     });
-    it('creates a project and waits for active', async () => {
-      // Simulate project not active at first
-      mockClient.projects.create.mockResolvedValue({ id: 'sub-123' });
-      mockGetOrgSubscription
-        .mockResolvedValueOnce({ ...mockProject, status: 'pending' })
-        .mockResolvedValueOnce({ ...mockProject, status: 'active' });
-      // Patch setTimeout to run instantly
-      const origSetTimeout = globalThis.setTimeout;
-      globalThis.setTimeout = ((cb: any) => {
-        cb();
-        return 1 as any;
-      }) as any;
+    it('returns the new project before it is active', async () => {
       const result = await toolCallbacks['create-project']({
         organization_id: 'org-123',
         name: 'Test Project',
@@ -113,24 +97,7 @@ describe('Project Command Module', () => {
         projectTitle: 'Test Project',
         defaultBranch: undefined,
       });
-      expect(mockGetOrgSubscription).toHaveBeenCalledTimes(2);
-      expect(mockGetOrgSubscription).toHaveBeenCalledWith({
-        organizationId: 'org-123',
-        subscriptionId: 'sub-123',
-      });
-      expect(result).toHaveProperty('content');
-      globalThis.setTimeout = origSetTimeout;
-    });
-    it('throws when the created subscription has no ID', async () => {
-      mockClient.projects.create.mockResolvedValue({});
-      await expect(
-        toolCallbacks['create-project']({
-          organization_id: 'org-123',
-          name: 'Test Project',
-          region_host: 'eu-5.platform.sh',
-        })
-      ).rejects.toThrow('Subscription ID is missing');
-      expect(mockGetOrgSubscription).not.toHaveBeenCalled();
+      expect(JSON.parse(result.content[0].text)).toEqual(mockCreateResult);
     });
     it('creates a project with custom default branch', async () => {
       const result = await toolCallbacks['create-project']({

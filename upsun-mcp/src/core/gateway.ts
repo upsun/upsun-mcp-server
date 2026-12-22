@@ -14,13 +14,33 @@ import { oauth2Config } from './config.js';
 import { createLogger, flushLogs } from './logger.js';
 import { HttpTransport } from './transport/http.js';
 import { addSpanEvent } from './telemetry.js';
-import { flushSentry } from './errorReporting.js';
+import { flushSentry, httpStatus, reportError } from './errorReporting.js';
 
 /** HTTP path for MCP streamable transport endpoint */
 const HTTP_MCP_PATH = '/mcp';
 
 // Create specialized loggers but use 'log' as variable name for consistency
 const coreLog = createLogger('Core');
+
+/**
+ * Answers an error of the HTTP layer as JSON-RPC. Express's own handler sends an HTML page with the stack trace.
+ * Express finds an error handler by its four parameters.
+ */
+function handleHttpError(
+  error: unknown,
+  _req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  reportError(error, { component: 'http' });
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  const status = httpStatus(error) ?? 500;
+  const message = status < 500 ? (error as Error).message : 'Internal server error';
+  res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });
+}
 
 /**
  * HTTP gateway server for MCP communication.
@@ -74,6 +94,7 @@ export class GatewayServer<A extends McpAdapter> {
     this.app.get('/health', (_req, res) => {
       res.status(200).json({ status: 'healthy' });
     });
+    this.app.use(handleHttpError);
     coreLog.info('Gateway server instance initialized!');
   }
 

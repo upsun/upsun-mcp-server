@@ -6,8 +6,6 @@
  * top-level containers for applications and environments in the Upsun platform.
  */
 
-import { Subscription, SubscriptionsApi } from 'upsun-sdk-node';
-import { SubscriptionStatusEnum } from 'upsun-sdk-node/dist/model/index.js';
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper, toSdkPagination } from '../core/helper.js';
@@ -48,7 +46,8 @@ export function registerProject(adapter: McpAdapter): void {
       'create-project',
       {
         annotations: { destructiveHint: false },
-        description: 'Create a new upsun project',
+        description:
+          'Create a new upsun project. Returns before the project is ready, with its `projectId`. Do not call this tool again to wait: call `list-project` until the `status` of the project is `active`.',
         inputSchema: {
           organization_id: Schema.organizationId(),
           region_host: z.string().default('eu-5.platform.sh'),
@@ -60,29 +59,14 @@ export function registerProject(adapter: McpAdapter): void {
         'create-project',
         async ({ organization_id, name, default_branch, region_host }) => {
           log.debug(`Create Project: ${name} in Organization: ${organization_id}`);
-          const subCreated = await adapter.client.projects.create(organization_id, region_host, {
+          // Do not poll the status here. The platform revokes the caller's access token before the
+          // project is active, and a client that gets a 401 sends this call again.
+          const result = await adapter.client.projects.create(organization_id, region_host, {
             projectTitle: name,
             defaultBranch: default_branch,
           });
 
-          const subscriptionId = subCreated.id;
-          if (!subscriptionId) {
-            throw new Error('Subscription ID is missing from the create response');
-          }
-
-          // The SDK only looks up subscriptions by project ID, which is unset until provisioned.
-          const subApi = new SubscriptionsApi(adapter.client.apiConfig);
-          const getSubscription = (): Promise<Subscription> =>
-            subApi.getOrgSubscription({ organizationId: organization_id, subscriptionId });
-
-          let prjCreated = await getSubscription();
-          while (prjCreated.status !== SubscriptionStatusEnum.ACTIVE) {
-            log.info('Waiting for project to be active...');
-            await delay(10000);
-            prjCreated = await getSubscription();
-          }
-
-          return Response.json(prjCreated);
+          return Response.json(result);
         }
       )
     );
@@ -181,8 +165,4 @@ export function registerProject(adapter: McpAdapter): void {
       })
     )
   );
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }

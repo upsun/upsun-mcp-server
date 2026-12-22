@@ -42,7 +42,7 @@ const DATA_COLLECTION = {
 } satisfies ExhaustiveDataCollection;
 
 /** The status of an HTTP error, as Express middleware (`http-errors`) sets it. */
-function httpStatus(error: unknown): number | undefined {
+export function httpStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null) {
     return undefined;
   }
