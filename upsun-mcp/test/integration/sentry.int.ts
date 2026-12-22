@@ -151,7 +151,7 @@ describe('Sentry error reports', () => {
     ]);
   });
 
-  // express.json() skips text/plain, so the MCP adapter reads the body itself and gets Node's "aborted" error.
+  // express.json() skips text/plain, so the MCP adapter reads the body itself: it answers 499 and calls no onerror.
   it('sends no event when the client closes the connection during the request body', async () => {
     const { hostname, port } = new URL(h.server.url);
     const socket = connect(Number(port), hostname);
