@@ -12,7 +12,8 @@ describe('production logs', () => {
   });
 
   // DEBUG gives several lines at shutdown.
-  const start = () => ServerProcess.start(NO_API, { NODE_ENV: 'production', LOG_LEVEL: 'DEBUG' });
+  const start = (level = 'DEBUG') =>
+    ServerProcess.start(NO_API, { NODE_ENV: 'production', LOG_LEVEL: level });
 
   it('writes one JSON object per stdout line, up to the last line of the shutdown', async () => {
     server = await start();
@@ -27,6 +28,26 @@ describe('production logs', () => {
       component: 'telemetry',
       msg: 'OpenTelemetry not initialized, nothing to shutdown',
     });
+  });
+
+  it('writes no line for a request at INFO level', async () => {
+    server = await start('INFO');
+    const response = await fetch(server.mcpUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'upsun-api-token': 'test-key',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    expect(await response.json()).toHaveProperty('result.tools');
+
+    await server.stop();
+    const messages = server.stdoutLines.map(line => JSON.parse(line).msg);
+    const started = messages.findIndex(msg => msg.includes('Configure with http'));
+    expect(started).toBeGreaterThan(-1);
+    expect(messages.slice(started + 1)).toEqual(['Shutting down gracefully...']);
   });
 
   it('exits on SIGTERM when the reader of stdout stopped first', async () => {

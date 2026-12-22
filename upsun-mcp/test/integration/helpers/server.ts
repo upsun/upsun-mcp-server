@@ -9,11 +9,14 @@ const ENTRYPOINT = join(dirname(fileURLToPath(import.meta.url)), '../../../build
 export class ServerProcess {
   private output = '';
   private stdout = '';
+  /** The exit code, once the process ended and all its output arrived. */
+  private readonly closed: Promise<number | null>;
 
   private constructor(
     private readonly child: ChildProcess,
     readonly url: string
   ) {
+    this.closed = new Promise(resolve => child.once('close', resolve));
     for (const stream of [child.stdout, child.stderr]) {
       stream?.on('data', chunk => {
         this.output += chunk;
@@ -76,14 +79,10 @@ export class ServerProcess {
 
   /** Sends SIGTERM and returns the exit code, or null when the server had to be killed after 8 s. */
   async stop(): Promise<number | null> {
-    if (this.child.exitCode !== null) {
-      return this.child.exitCode;
-    }
-    const exited = new Promise<number | null>(resolve => this.child.once('exit', resolve));
     this.child.kill('SIGTERM');
     const killTimer = setTimeout(() => this.child.kill('SIGKILL'), 8_000);
     try {
-      return await exited;
+      return await this.closed;
     } finally {
       clearTimeout(killTimer);
     }
