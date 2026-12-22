@@ -21,7 +21,8 @@ export const getLogLevel = (): LogLevel => {
   const env = appConfig.nodeEnv;
   const logLevel = appConfig.logLevel;
 
-  if (logLevel) {
+  // DEBUG is 0, so a truthiness check would ignore it.
+  if (logLevel !== undefined) {
     return logLevel;
   }
 
@@ -54,11 +55,28 @@ export const toPinoLevel = (level: LogLevel): pino.LevelWithSilent => {
   }
 };
 
+/** Production format: one JSON object per line. Upsun Logs reads `level` and `msg`. */
+export const jsonOptions: pino.LoggerOptions = {
+  // Upsun already adds the instance to each line.
+  base: undefined,
+  timestamp: pino.stdTimeFunctions.isoTime,
+  formatters: { level: label => ({ level: label }) },
+  serializers: {
+    // Only these fields: an SDK error also carries the API request and response.
+    err: (err: Error) => ({ type: err.name, message: err.message, stack: err.stack }),
+  },
+};
+
+const level = toPinoLevel(getLogLevel());
+
 // Create the base Pino logger instance
-const basePinoLogger = pino({
-  level: toPinoLevel(getLogLevel()),
-  ...(appConfig.nodeEnv !== 'production'
-    ? {
+const basePinoLogger =
+  appConfig.nodeEnv === 'production'
+    ? // Synchronous: with the default asynchronous output, the flush at exit never ends when the
+      // reader of stdout stops first.
+      pino({ ...jsonOptions, level }, pino.destination({ sync: true }))
+    : pino({
+        level,
         // Development: Pretty formatted logs with the requested format
         transport: {
           target: 'pino-pretty',
@@ -69,12 +87,14 @@ const basePinoLogger = pino({
             messageFormat: '[{component}]: {msg}',
           },
         },
-      }
-    : {
-        // Production: JSON logs to stdout
-        timestamp: pino.stdTimeFunctions.isoTime,
-      }),
-});
+      });
+
+/** Pino serializes an Error only under `err`: inside `args` it becomes `{}`. */
+function toFields(args: unknown[]): { args?: unknown[]; err?: Error } {
+  const err = args.find(arg => arg instanceof Error);
+  const rest = args.filter(arg => arg !== err);
+  return { ...(rest.length > 0 && { args: rest }), ...(err && { err }) };
+}
 
 class PinoLogger implements Logger {
   private level: LogLevel;
@@ -98,25 +118,25 @@ class PinoLogger implements Logger {
 
   debug(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.DEBUG) {
-      this.pinoLogger.debug({ args }, message);
+      this.pinoLogger.debug(toFields(args), message);
     }
   }
 
   info(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.INFO) {
-      this.pinoLogger.info({ args }, message);
+      this.pinoLogger.info(toFields(args), message);
     }
   }
 
   warn(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.WARN) {
-      this.pinoLogger.warn({ args }, message);
+      this.pinoLogger.warn(toFields(args), message);
     }
   }
 
   error(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.ERROR) {
-      this.pinoLogger.error({ args }, message);
+      this.pinoLogger.error(toFields(args), message);
     }
   }
 }

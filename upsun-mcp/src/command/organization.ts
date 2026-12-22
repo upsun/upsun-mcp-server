@@ -32,8 +32,6 @@ const log = createLogger('MCP:Tool:organization-commands');
  * ```
  */
 export function registerOrganization(adapter: McpAdapter): void {
-  log.info('Register Organization Handlers');
-
   /**
    * Tool: create-organization
    * Creates a new organization in Upsun.

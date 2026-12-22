@@ -218,8 +218,6 @@ export function summarizeFlamebearer(
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerContinuousProfiling(adapter: McpAdapter): void {
-  log.info('Register Continuous Profiling Handlers');
-
   const appRequest = (input: Record<string, unknown>): GetApplicationTimelineRequest =>
     ({
       projectId: input.project_id,

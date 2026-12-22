@@ -1,13 +1,7 @@
 import { McpAdapter } from '../core/adapter.js';
 import { z } from 'zod';
-import { createLogger } from '../core/logger.js';
-
-// Create logger for config operations
-const log = createLogger('MCP:tasks');
 
 export function registerConfig(adapter: McpAdapter): void {
-  log.info('Register Config Handlers');
-
   adapter.server.registerPrompt(
     'generate-config',
     {

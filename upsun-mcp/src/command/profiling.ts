@@ -123,8 +123,6 @@ export function profilesWithUrl(result: unknown, full: boolean): unknown {
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerProfiling(adapter: McpAdapter): void {
-  log.info('Register Profiling Handlers');
-
   adapter.server.registerTool(
     'list-environment-profiles',
     {

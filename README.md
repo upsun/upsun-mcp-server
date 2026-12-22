@@ -961,6 +961,13 @@ The server includes comprehensive logging. Set the log level:
 LOG_LEVEL=DEBUG  # DEBUG, INFO, WARN, ERROR, NONE
 ```
 
+With `NODE_ENV=production`, each log line is a JSON object (`level`, `time`, `component`, `msg`, `args`, `err`), and
+Upsun Logs reads its severity. With any other value, the lines are colored text for a terminal.
+
+On Upsun, `upsun-mcp/.environment` sets `NODE_ENV=production` at runtime, with `LOG_LEVEL=INFO` on production and
+`LOG_LEVEL=DEBUG` on the other environments. To change the level of one environment, set the `env:LOG_LEVEL` variable on it.
+DEBUG lines name projects, environments and hosts.
+
 ### Error Monitoring
 
 The server sends unexpected errors to Sentry when `SENTRY_DSN` is set. Without it, Sentry stays off.

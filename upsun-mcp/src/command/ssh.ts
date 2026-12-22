@@ -31,8 +31,6 @@ const log = createLogger('MCP:Tool:ssh-commands');
  * ```
  */
 export function registerSshKey(adapter: McpAdapter): void {
-  log.info('Register SSH keys Handlers');
-
   /**
    * Tool: add-sshkey
    * Adds a new SSH public key to a user's account.

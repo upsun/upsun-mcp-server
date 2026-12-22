@@ -34,8 +34,6 @@ const log = createLogger('MCP:Tool:project-commands');
  * ```
  */
 export function registerProject(adapter: McpAdapter): void {
-  log.info('Register Project Handlers');
-
   /**
    * Tool: create-project
    * Creates a new Upsun project within the specified organization.

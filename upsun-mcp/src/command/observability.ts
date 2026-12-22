@@ -304,8 +304,6 @@ const topSpansSchema = z.object({
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerObservability(adapter: McpAdapter): void {
-  log.info('Register Observability Handlers');
-
   adapter.server.registerTool(
     'get-environment-observability',
     {

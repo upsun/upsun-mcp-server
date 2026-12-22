@@ -160,7 +160,7 @@ export class HttpTransport {
    * populates req.auth before this handler runs.
    */
   async handle(req: express.Request, res: express.Response): Promise<void> {
-    httpLog.info(`Received ${req.method} request to /mcp`);
+    httpLog.debug(`Received ${req.method} request to /mcp`);
 
     if (!req.auth) {
       res

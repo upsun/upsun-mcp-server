@@ -696,8 +696,6 @@ const commonShape = {
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerBlackfireProfile(adapter: McpAdapter): void {
-  log.info('Register Blackfire Profile Handlers');
-
   adapter.server.registerTool(
     SAFE_TOOL,
     {
