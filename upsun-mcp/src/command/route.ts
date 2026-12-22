@@ -6,6 +6,7 @@
 
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { ClientError } from '../core/errorReporting.js';
 import { z } from 'zod';
 import { Deployment } from 'upsun-sdk-node';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
@@ -31,7 +32,7 @@ export async function deployedRoutes(
   } catch (error) {
     // The API answers 404 with a generic message for an environment that was never deployed.
     if (error instanceof ResponseError && error.response?.status === 404) {
-      throw new Error(
+      throw new ClientError(
         `Environment ${environmentName} of project ${projectId} has no current deployment, or does not exist`,
         { cause: error }
       );
@@ -83,7 +84,7 @@ export function registerRoute(adapter: McpAdapter): void {
         // One route definition (for example `https://{all}/`) resolves to one URL per domain, all with the same id.
         const byId = entries.filter(([, route]) => route.id === route_id);
         if (byId.length > 1) {
-          throw new Error(
+          throw new ClientError(
             `Route id ${route_id} matches ${byId.length} URLs: ${byId.map(([url]) => url).join(', ')}. ` +
               'Pass one of these URLs as route_id.'
           );
@@ -91,7 +92,7 @@ export function registerRoute(adapter: McpAdapter): void {
         match = byId[0];
       }
       if (!match) {
-        throw new Error(
+        throw new ClientError(
           route_id
             ? `Route not found: ${route_id}. Use list-route to get the route URLs.`
             : `No primary route in Environment: ${environment_name}`

@@ -361,4 +361,58 @@ describe('Configuration Parsing', () => {
       expect(oauth2Config.resourceUrl).toBe('http://127.0.0.1:4321/');
     });
   });
+  describe('sentryConfig', () => {
+    it('should be disabled when SENTRY_DSN is unset', async () => {
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.enabled).toBe(false);
+      expect(sentryConfig.dsn).toBeUndefined();
+    });
+
+    it('should be disabled when SENTRY_DSN is empty', async () => {
+      process.env.SENTRY_DSN = '';
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.enabled).toBe(false);
+    });
+
+    it('should be enabled with the DSN when SENTRY_DSN is set', async () => {
+      process.env.SENTRY_DSN = 'https://key@o1.ingest.sentry.io/1';
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.enabled).toBe(true);
+      expect(sentryConfig.dsn).toBe('https://key@o1.ingest.sentry.io/1');
+    });
+
+    it('should take the environment from SENTRY_ENVIRONMENT first', async () => {
+      process.env.SENTRY_ENVIRONMENT = 'custom';
+      process.env.PLATFORM_ENVIRONMENT_TYPE = 'staging';
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.environment).toBe('custom');
+    });
+
+    it('should take the environment from the Upsun environment type', async () => {
+      process.env.PLATFORM_ENVIRONMENT_TYPE = 'staging';
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.environment).toBe('staging');
+    });
+
+    it('should default the environment to development outside Upsun', async () => {
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.environment).toBe('development');
+    });
+
+    it('should use the package version as the release', async () => {
+      const pjson = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8'));
+      const { sentryConfig } = await import('../../src/core/config.js');
+      expect(sentryConfig.release).toBe(pjson.version);
+    });
+
+    it('should show Sentry in the summary without the DSN', async () => {
+      process.env.SENTRY_DSN = 'https://secretkey@o1.ingest.sentry.io/1';
+      process.env.PLATFORM_ENVIRONMENT_TYPE = 'production';
+      const { getConfigSummary } = await import('../../src/core/config.js');
+      const summary = getConfigSummary();
+      expect(summary).toContain('Sentry:');
+      expect(summary).toContain('Environment: production');
+      expect(summary).not.toContain('secretkey');
+    });
+  });
 });

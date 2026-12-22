@@ -654,10 +654,23 @@ describe('Activity Command Module', () => {
       );
     });
 
-    it('should throw on a line that is not JSON', async () => {
-      fetchMock.mockResolvedValue(streamResponse(['<html>\n', sealRecord(1)]));
+    // The error goes to Sentry, so it must not quote the build output.
+    it('should throw an error that does not quote a line that is not JSON', async () => {
+      fetchMock.mockResolvedValue(streamResponse(['<html>secret\n', sealRecord(1)]));
 
-      await expect(toolCallbacks['get-activity-log'](params)).rejects.toThrow(SyntaxError);
+      await expect(toolCallbacks['get-activity-log'](params)).rejects.toThrow(
+        new Error('Activity log record is not JSON')
+      );
+    });
+
+    it('should throw an error that does not quote a record with no message', async () => {
+      fetchMock.mockResolvedValue(
+        streamResponse(['{"_id": 0, "data": {"secret": "x"}}\n', sealRecord(1)])
+      );
+
+      await expect(toolCallbacks['get-activity-log'](params)).rejects.toThrow(
+        new Error('Unexpected activity log record: no data.message')
+      );
     });
   });
 

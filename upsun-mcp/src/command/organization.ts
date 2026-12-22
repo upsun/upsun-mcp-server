@@ -8,6 +8,7 @@
 
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper, toSdkPagination } from '../core/helper.js';
+import { ClientError } from '../core/errorReporting.js';
 import { createLogger } from '../core/logger.js';
 
 // Create logger for organization operations
@@ -140,7 +141,7 @@ export function registerOrganization(adapter: McpAdapter): void {
     ToolWrapper.trace('list-organization', async ({ page_size, page_link }) => {
       log.debug(`List all my organizations`);
       if (!adapter.hasUser) {
-        throw new Error(
+        throw new ClientError(
           'list-organization needs a user token. This is a client_credentials token, which has no user.'
         );
       }

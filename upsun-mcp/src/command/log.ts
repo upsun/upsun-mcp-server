@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { ClientError } from '../core/errorReporting.js';
 import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 import { requiredTimeRange } from '../core/observabilityArgs.js';
@@ -101,7 +102,7 @@ function toSdkRequest(input: LogFilterInput): LogsOverviewRequest {
   // The API excludes the listed values when the mode is absent, which is the opposite of what a caller usually means.
   for (const name of LIST_FILTERS) {
     if (input[name] !== undefined && input[`${name}_mode`] === undefined) {
-      throw new Error(
+      throw new ClientError(
         `${name}_mode is required with ${name}: "1" includes only the listed values, "-1" excludes them.`
       );
     }

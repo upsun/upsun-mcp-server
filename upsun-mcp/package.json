@@ -44,6 +44,7 @@
     "@opentelemetry/sdk-node": "^0.302",
     "@opentelemetry/sdk-trace": "^3.1",
     "@opentelemetry/semantic-conventions": "^1.45",
+    "@sentry/node": "^11.28",
     "cors": "^2.8.6",
     "dotenv": "^18.0",
     "express": "^5.3",

@@ -9,6 +9,7 @@
 
 import { promises as dnsPromises, type LookupAddress } from 'node:dns';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { ClientError } from './errorReporting.js';
 
 const refused = new BlockList();
 // IPv4: unspecified, private, loopback, link-local (with 169.254.169.254) and shared (CGNAT).
@@ -114,7 +115,9 @@ export async function resolveTarget(host: string, allowPrivate = false): Promise
     throw Object.assign(new Error(`${host} has no address.`), { code: 'ENOTFOUND' });
   }
   if (!allowPrivate && addresses.some(({ address }) => isRefusedAddress(address))) {
-    throw new Error(`${host} resolves to a private address. Only public routes can be profiled.`);
+    throw new ClientError(
+      `${host} resolves to a private address. Only public routes can be profiled.`
+    );
   }
   return addresses;
 }

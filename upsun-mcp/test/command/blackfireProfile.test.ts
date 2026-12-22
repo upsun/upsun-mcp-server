@@ -13,6 +13,7 @@ import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { Configuration } from 'upsun-sdk-node';
 import type { McpAdapter } from '../../src/core/adapter.js';
+import { ClientError } from '../../src/core/errorReporting.js';
 import { TEST_TLS_CERT, TEST_TLS_KEY } from '../helpers/tls.js';
 import { BASE_PATH, parsedText } from '../helpers/tool-registry.js';
 
@@ -97,6 +98,20 @@ const profiled: Handler = (_req, res) => {
   res.writeHead(200, { 'X-Blackfire-Response': 'continue=false&first_sample=true' });
   res.end('page body');
 };
+
+/** The caller or the app can fix these errors, so they do not go to Sentry. */
+async function rejectsWithClientError(
+  call: Promise<unknown>,
+  expected: string | Error
+): Promise<void> {
+  const error = await call.catch(e => e as Error);
+  expect(error).toBeInstanceOf(ClientError);
+  if (expected instanceof Error) {
+    expect((error as Error).message).toBe(expected.message);
+  } else {
+    expect((error as Error).message).toContain(expected);
+  }
+}
 
 describe('Blackfire profile Command Module', () => {
   let target: Server;
@@ -582,7 +597,17 @@ describe('Blackfire profile Command Module', () => {
 
     it('stops on an HTTP error other than 404', async () => {
       profileReplies = [() => json({ message: 'boom' }, 500)];
-      await expect(safe()).rejects.toThrow(`Could not read the profile ${SIG_UUID} (HTTP 500).`);
+      const error = await safe().catch(e => e as Error);
+      expect(error.message).toBe(`Could not read the profile ${SIG_UUID} (HTTP 500).`);
+      expect(error).not.toBeInstanceOf(ClientError);
+    });
+
+    it('stops on an API 4xx with an error that does not go to Sentry', async () => {
+      profileReplies = [() => json({ message: 'denied' }, 403)];
+      await rejectsWithClientError(
+        safe(),
+        new Error(`Could not read the profile ${SIG_UUID} (HTTP 403).`)
+      );
     });
 
     it('names the uuid of the profile in a network error', async () => {
@@ -619,13 +644,15 @@ describe('Blackfire profile Command Module', () => {
     });
 
     it('the safe tool refuses POST', async () => {
-      await expect(safe({ method: 'post' })).rejects.toThrow(
+      await rejectsWithClientError(
+        safe({ method: 'post' }),
         'create-blackfire-profile accepts GET and HEAD only. Use create-blackfire-profile-unsafe for POST, PUT, PATCH and DELETE.'
       );
     });
 
     it('the unsafe tool refuses GET', async () => {
-      await expect(unsafe({ method: 'GET' })).rejects.toThrow(
+      await rejectsWithClientError(
+        unsafe({ method: 'GET' }),
         'create-blackfire-profile-unsafe accepts POST, PUT, PATCH and DELETE only. Use create-blackfire-profile for GET and HEAD.'
       );
     });
@@ -651,7 +678,8 @@ describe('Blackfire profile Command Module', () => {
       'Proxy-Connection',
       'Expect',
     ])('refuses the header %s', async name => {
-      await expect(safe({ headers: { [name]: 'v' } })).rejects.toThrow(
+      await rejectsWithClientError(
+        safe({ headers: { [name]: 'v' } }),
         `The header ${name} is not allowed.`
       );
     });
@@ -660,13 +688,15 @@ describe('Blackfire profile Command Module', () => {
       ['a name with a space', 'X Name', 'v'],
       ['a value with CR LF', 'X-Name', 'a\r\nX-Injected: 1'],
     ])('refuses a header with %s', async (_case, name, value) => {
-      await expect(safe({ headers: { [name]: value } })).rejects.toThrow(
+      await rejectsWithClientError(
+        safe({ headers: { [name]: value } }),
         `The header ${name} has an invalid name or value.`
       );
     });
 
     it('refuses a content_type with CR LF', async () => {
-      await expect(unsafe({ content_type: 'text/plain\r\nX-Injected: 1' })).rejects.toThrow(
+      await rejectsWithClientError(
+        unsafe({ content_type: 'text/plain\r\nX-Injected: 1' }),
         'The header Content-Type has an invalid name or value.'
       );
     });
@@ -677,17 +707,19 @@ describe('Blackfire profile Command Module', () => {
     });
 
     it('refuses another scheme', async () => {
-      await expect(safe({ url: `ftp://${HOST}/` })).rejects.toThrow('The url must use https.');
+      await rejectsWithClientError(safe({ url: `ftp://${HOST}/` }), 'The url must use https.');
     });
 
     it('refuses a host that is not a route', async () => {
-      await expect(safe({ url: `http://other.example.test:${port}/` })).rejects.toThrow(
+      await rejectsWithClientError(
+        safe({ url: `http://other.example.test:${port}/` }),
         `other.example.test:${port} is not a route of environment main. Call list-route to get the routes.`
       );
     });
 
     it('refuses a malformed url with a clear message', async () => {
-      await expect(safe({ url: 'not a url' })).rejects.toThrow(
+      await rejectsWithClientError(
+        safe({ url: 'not a url' }),
         'The url is not a valid absolute URL.'
       );
     });
@@ -716,7 +748,8 @@ describe('Blackfire profile Command Module', () => {
         { address: '203.0.113.10', family: 4 },
         { address: '::ffff:169.254.169.254', family: 6 },
       ]);
-      await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+      await rejectsWithClientError(
+        safe({ url: `https://${HOST}/` }),
         `${HOST} resolves to a private address. Only public routes can be profiled.`
       );
     });
@@ -725,7 +758,14 @@ describe('Blackfire profile Command Module', () => {
       targetDeps.lookup = jest.fn(async () => {
         throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
       });
-      await expect(safe()).rejects.toThrow(`${origin()} could not be reached: ENOTFOUND.`);
+      await rejectsWithClientError(safe(), `${origin()} could not be reached: ENOTFOUND.`);
+    });
+
+    it('gives a host with no address record as a client error', async () => {
+      targetDeps.lookup = jest.fn(async () => {
+        throw Object.assign(new Error('queryA ENODATA'), { code: 'ENODATA' });
+      });
+      await rejectsWithClientError(safe(), `${origin()} could not be reached: ENODATA.`);
     });
 
     // The query string can hold a token: the error, which goes to the trace span, leaves it out.
@@ -737,11 +777,24 @@ describe('Blackfire profile Command Module', () => {
       expect(error.message).toBe(`${origin()} could not be reached: ENOTFOUND.`);
     });
 
+    // A bug in the lookup is a server fault: Sentry gets it.
     it('passes another DNS error on', async () => {
       targetDeps.lookup = jest.fn(async () => {
         throw new Error('resolver broken');
       });
-      await expect(safe()).rejects.toThrow('resolver broken');
+      const error = await safe().catch(e => e as Error);
+      expect(error.message).toBe('resolver broken');
+      expect(error).not.toBeInstanceOf(ClientError);
+    });
+
+    // The server's own resolver failed: Sentry gets it.
+    it('gives a resolver timeout as a server error', async () => {
+      targetDeps.lookup = jest.fn(async () => {
+        throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' });
+      });
+      const error = await safe().catch(e => e as Error);
+      expect(error.message).toBe(`${origin()} could not be reached: EAI_AGAIN.`);
+      expect(error).not.toBeInstanceOf(ClientError);
     });
   });
 
@@ -752,7 +805,7 @@ describe('Blackfire profile Command Module', () => {
 
     it('a project without Blackfire integration', async () => {
       integrationsList = [{ id: 'github1', type: 'github' }];
-      await expect(safe()).rejects.toThrow(`Project ${P} has no Blackfire integration.`);
+      await rejectsWithClientError(safe(), `Project ${P} has no Blackfire integration.`);
     });
 
     it('an integrations reply that is not a list', async () => {
@@ -762,7 +815,8 @@ describe('Blackfire profile Command Module', () => {
 
     it('no credentials for the environment', async () => {
       integration = { id: INTEGRATION_ID, environments_credentials: { staging: {} } };
-      await expect(safe()).rejects.toThrow(
+      await rejectsWithClientError(
+        safe(),
         'Blackfire has no credentials for environment main, or you cannot read them.'
       );
     });
@@ -776,6 +830,8 @@ describe('Blackfire profile Command Module', () => {
       signatureHandler = (_req, res) => sendJson(res, 403, { error: SERVER_TOKEN });
       const error = (await safe().catch(e => e)) as Error;
       expect(error.message).toBe('Blackfire refused the signature request (HTTP 403).');
+      // Blackfire's reply, not the caller's input: Sentry gets it.
+      expect(error).not.toBeInstanceOf(ClientError);
       expect(error.message).not.toContain(SERVER_TOKEN);
     });
 
@@ -849,7 +905,7 @@ describe('Blackfire profile Command Module', () => {
 
     it('a base URL that is not a URL', async () => {
       integration = { ...(integration as object), base_url: 'not a url' };
-      await expect(safe()).rejects.toThrow('The Blackfire base URL is not valid.');
+      await rejectsWithClientError(safe(), 'The Blackfire base URL is not valid.');
       expect(signatureRequests).toHaveLength(0);
     });
 
@@ -861,6 +917,19 @@ describe('Blackfire profile Command Module', () => {
         return [{ address: '127.0.0.1', family: 4 }];
       });
       await expect(safe()).rejects.toThrow('Blackfire could not be reached: ENOTFOUND.');
+    });
+
+    // A bug in the lookup is a server fault: Sentry gets it.
+    it('passes on a base URL lookup error with no code', async () => {
+      targetDeps.lookup = jest.fn(async (host: string) => {
+        if (host === BLACKFIRE_HOST) {
+          throw new Error('resolver broken');
+        }
+        return [{ address: '127.0.0.1', family: 4 }];
+      });
+      const error = await safe().catch(e => e as Error);
+      expect(error.message).toBe('resolver broken');
+      expect(error).not.toBeInstanceOf(ClientError);
     });
 
     describe('when insecure targets are not allowed', () => {
@@ -881,7 +950,8 @@ describe('Blackfire profile Command Module', () => {
       // A project admin sets base_url: an http one would send the credentials in clear text.
       it('refuses an http base URL', async () => {
         integration = { ...(integration as object), base_url: 'http://blackfire.example.test' };
-        await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+        await rejectsWithClientError(
+          safe({ url: `https://${HOST}/` }),
           'The Blackfire base URL must use https.'
         );
       });
@@ -889,7 +959,8 @@ describe('Blackfire profile Command Module', () => {
       // A project admin sets base_url: it must not reach the private network of the server.
       it('refuses a base URL that resolves to a private address', async () => {
         integration = { ...(integration as object), base_url: 'https://internal.example.test' };
-        await expect(safe({ url: `https://${HOST}/` })).rejects.toThrow(
+        await rejectsWithClientError(
+          safe({ url: `https://${HOST}/` }),
           'The Blackfire base URL internal.example.test resolves to a private address.'
         );
       });
@@ -900,7 +971,7 @@ describe('Blackfire profile Command Module', () => {
     it('sends nothing when the client cancelled the call before it started', async () => {
       const controller = new AbortController();
       controller.abort();
-      await expect(safe({}, controller.signal)).rejects.toThrow('The call was cancelled.');
+      await rejectsWithClientError(safe({}, controller.signal), 'The call was cancelled.');
       expect(signatureRequests).toHaveLength(0);
       expect(targetRequests).toHaveLength(0);
     });
@@ -923,7 +994,7 @@ describe('Blackfire profile Command Module', () => {
         controller.abort();
         // Never answers.
       };
-      await expect(safe({}, controller.signal)).rejects.toThrow('The call was cancelled.');
+      await rejectsWithClientError(safe({}, controller.signal), 'The call was cancelled.');
       expect(targetRequests).toHaveLength(0);
     });
 
@@ -945,7 +1016,8 @@ describe('Blackfire profile Command Module', () => {
         res.writeHead(200, { 'X-Blackfire-Error': '101 Invalid signature' });
         res.end();
       };
-      await expect(safe()).rejects.toThrow(
+      await rejectsWithClientError(
+        safe(),
         'Blackfire did not profile the request: 101 Invalid signature'
       );
     });
@@ -969,7 +1041,8 @@ describe('Blackfire profile Command Module', () => {
         res.writeHead(304);
         res.end();
       };
-      await expect(safe()).rejects.toThrow(
+      await rejectsWithClientError(
+        safe(),
         `${origin()} answered 304 Not Modified: a cache served the request, so it was not profiled.`
       );
     });
@@ -982,7 +1055,8 @@ describe('Blackfire profile Command Module', () => {
           res.writeHead(302, location === undefined ? {} : { Location: location });
           res.end();
         };
-        await expect(safe({ url: url('/reset/secret-path') })).rejects.toThrow(
+        await rejectsWithClientError(
+          safe({ url: url('/reset/secret-path') }),
           new Error(`${origin()} answered with a redirect (HTTP 302) without a Location header.`)
         );
       }
@@ -993,7 +1067,8 @@ describe('Blackfire profile Command Module', () => {
         res.writeHead(302, { Location: `http://${HOST}:${port}/login?token=app-token#top` });
         res.end();
       };
-      await expect(safe()).rejects.toThrow(
+      await rejectsWithClientError(
+        safe(),
         new Error(
           `${origin()} answered with a redirect to ${origin()}/login. Profile the final URL.`
         )
@@ -1009,7 +1084,8 @@ describe('Blackfire profile Command Module', () => {
           res.writeHead(302, { Location: location });
           res.end();
         };
-        await expect(safe({ url: url('/reset/secret-path') })).rejects.toThrow(
+        await rejectsWithClientError(
+          safe({ url: url('/reset/secret-path') }),
           new Error(
             `${origin()} answered with a redirect to the same path with another query or ` +
               'fragment. Profile the final URL.'
@@ -1023,7 +1099,8 @@ describe('Blackfire profile Command Module', () => {
         res.writeHead(302, { Location: 'http://[' });
         res.end();
       };
-      await expect(safe()).rejects.toThrow(
+      await rejectsWithClientError(
+        safe(),
         `${origin()} answered with a redirect to an invalid location. Profile the final URL.`
       );
     });
@@ -1033,7 +1110,8 @@ describe('Blackfire profile Command Module', () => {
         res.writeHead(200);
         res.end('ok');
       };
-      await expect(safe()).rejects.toThrow(
+      await rejectsWithClientError(
+        safe(),
         'The request was not profiled: the app sent no Blackfire header. Check that the Blackfire probe is installed and that the framework is instrumented.'
       );
     });

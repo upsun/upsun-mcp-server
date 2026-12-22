@@ -33,7 +33,7 @@ export class ServerProcess {
    * Starts the server with the Upsun API, Auth and Blackfire URLs pointing at a mock, and waits
    * for /health.
    */
-  static async start(mockUrl: string): Promise<ServerProcess> {
+  static async start(mockUrl: string, env: Record<string, string> = {}): Promise<ServerProcess> {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     const child = spawn(process.execPath, [ENTRYPOINT], {
@@ -51,6 +51,7 @@ export class ServerProcess {
         // The mock serves the Blackfire signature endpoint, and a route on http://127.0.0.1.
         BLACKFIRE_URL: mockUrl,
         BLACKFIRE_PROFILE_ALLOW_INSECURE_TARGETS: 'true',
+        ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

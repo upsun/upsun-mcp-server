@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { blackfireConfig } from '../core/config.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { ClientError } from '../core/errorReporting.js';
 import { createLogger } from '../core/logger.js';
 import { pinnedLookup, resolveTarget } from '../core/targetAddress.js';
 import { deployedRoutes } from './route.js';
@@ -89,7 +90,7 @@ interface CallLimit {
 
 function checkCancelled(limit: CallLimit): void {
   if (limit.signal?.aborted) {
-    throw new Error(CANCELLED);
+    throw new ClientError(CANCELLED);
   }
 }
 
@@ -145,7 +146,7 @@ function checkHeaderSyntax(name: string, value: string): void {
     http.validateHeaderName(name);
     http.validateHeaderValue(name, value);
   } catch {
-    throw new Error(`The header ${name} has an invalid name or value.`);
+    throw new ClientError(`The header ${name} has an invalid name or value.`);
   }
 }
 
@@ -153,7 +154,7 @@ function checkHeaders(input: ProfileInput): void {
   for (const [name, value] of Object.entries(input.headers ?? {})) {
     const lower = name.toLowerCase();
     if (FORBIDDEN_HEADERS.has(lower) || lower.startsWith('x-blackfire-')) {
-      throw new Error(`The header ${name} is not allowed.`);
+      throw new ClientError(`The header ${name} is not allowed.`);
     }
     checkHeaderSyntax(name, value);
   }
@@ -188,10 +189,10 @@ async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL
   try {
     url = new URL(input.url);
   } catch {
-    throw new Error('The url is not a valid absolute URL.');
+    throw new ClientError('The url is not a valid absolute URL.');
   }
   if (!allowedScheme(url)) {
-    throw new Error('The url must use https.');
+    throw new ClientError('The url must use https.');
   }
   const host = url.hostname.toLowerCase();
   const port = effectivePort(url);
@@ -205,7 +206,7 @@ async function checkRoute(adapter: McpAdapter, input: ProfileInput): Promise<URL
     }
   });
   if (!isRoute) {
-    throw new Error(
+    throw new ClientError(
       `${host}:${port} is not a route of environment ${input.environment_name}. Call list-route to get the routes.`
     );
   }
@@ -224,7 +225,7 @@ async function readCredentials(
   const items: unknown[] = Array.isArray(list) ? list : Array.isArray(embedded) ? embedded : [];
   const found = items.find(item => isObject(item) && item.type === 'blackfire');
   if (!isObject(found) || typeof found.id !== 'string') {
-    throw new Error(`Project ${projectId} has no Blackfire integration.`);
+    throw new ClientError(`Project ${projectId} has no Blackfire integration.`);
   }
 
   // The SDK's typed Integration drops base_url: read the raw JSON.
@@ -241,7 +242,7 @@ async function readCredentials(
     !credentials.server_uuid ||
     !credentials.server_token
   ) {
-    throw new Error(
+    throw new ClientError(
       `Blackfire has no credentials for environment ${environmentName}, or you cannot read them.`
     );
   }
@@ -267,10 +268,10 @@ async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: L
       `${baseUrl.replace(/\/+$/, '')}/agent-api/v1/signatures?qty=1&intention=cli-server&no_signature_forwarding=0&expires=120`
     );
   } catch {
-    throw new Error('The Blackfire base URL is not valid.');
+    throw new ClientError('The Blackfire base URL is not valid.');
   }
   if (!allowedScheme(url)) {
-    throw new Error('The Blackfire base URL must use https.');
+    throw new ClientError('The Blackfire base URL must use https.');
   }
   try {
     return { url, target: await resolveTarget(url.hostname, blackfireConfig.allowInsecureTargets) };
@@ -279,9 +280,15 @@ async function signatureEndpoint(baseUrl: string): Promise<{ url: URL; target: L
     if (code) {
       throw new Error(`Blackfire could not be reached: ${code}.`, { cause: error });
     }
-    throw new Error(`The Blackfire base URL ${url.hostname} resolves to a private address.`, {
-      cause: error,
-    });
+    if (error instanceof ClientError) {
+      throw new ClientError(
+        `The Blackfire base URL ${url.hostname} resolves to a private address.`,
+        {
+          cause: error,
+        }
+      );
+    }
+    throw error;
   }
 }
 
@@ -342,13 +349,13 @@ function describeLocation(raw: string, base: URL): string {
 function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders): number {
   const error = headers['x-blackfire-error'];
   if (error !== undefined) {
-    throw new Error(`Blackfire did not profile the request: ${error}`);
+    throw new ClientError(`Blackfire did not profile the request: ${error}`);
   }
   if (headers['x-blackfire-response'] !== undefined) {
     return status;
   }
   if (status === 304) {
-    throw new Error(
+    throw new ClientError(
       `${url.origin} answered 304 Not Modified: a cache served the request, so it was not ` +
         'profiled. Check that the app and its cache honor the cache-bypass headers.'
     );
@@ -356,16 +363,16 @@ function profiledStatus(url: URL, status: number, headers: IncomingHttpHeaders):
   if (status >= 300 && status < 400) {
     // An empty location resolves to the url itself: it is no location.
     if (!headers.location) {
-      throw new Error(
+      throw new ClientError(
         `${url.origin} answered with a redirect (HTTP ${status}) without a Location header.`
       );
     }
-    throw new Error(
+    throw new ClientError(
       `${url.origin} answered with a redirect to ${describeLocation(headers.location, url)}. ` +
         'Profile the final URL.'
     );
   }
-  throw new Error(
+  throw new ClientError(
     'The request was not profiled: the app sent no Blackfire header. Check that the Blackfire ' +
       'probe is installed and that the framework is instrumented.'
   );
@@ -526,12 +533,13 @@ async function pollProfile(
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`Could not read the profile ${uuid}: ${reason}`, { cause: error });
       }
-      if (error.response?.status === 404) {
+      const status = error.response?.status;
+      if (status === 404) {
         continue;
       }
-      throw new Error(`Could not read the profile ${uuid} (HTTP ${error.response?.status}).`, {
-        cause: error,
-      });
+      // An API 4xx does not go to Sentry, as a bare ResponseError would not.
+      const Failure = status !== undefined && status < 500 ? ClientError : Error;
+      throw new Failure(`Could not read the profile ${uuid} (HTTP ${status}).`, { cause: error });
     }
     if (statusName === 'finished') {
       return { status: 'finished', graphUrl: typeof graphUrl === 'string' ? graphUrl : undefined };
@@ -543,7 +551,25 @@ async function pollProfile(
   return { status: 'pending' };
 }
 
+/** A call that the client cancelled fails with a ClientError, whatever step it was at. */
 async function createProfile(
+  adapter: McpAdapter,
+  toolName: string,
+  allowedMethods: string[],
+  input: ProfileInput,
+  signal?: AbortSignal
+): Promise<ReturnType<typeof Response.json>> {
+  try {
+    return await profileRequest(adapter, toolName, allowedMethods, input, signal);
+  } catch (error) {
+    if (signal?.aborted && !(error instanceof ClientError)) {
+      throw new ClientError((error as Error).message, { cause: error });
+    }
+    throw error;
+  }
+}
+
+async function profileRequest(
   adapter: McpAdapter,
   toolName: string,
   allowedMethods: string[],
@@ -553,7 +579,7 @@ async function createProfile(
   const limit: CallLimit = { deadline: timing.now() + timing.callTimeoutMs, signal };
   const method = input.method.toUpperCase();
   if (!allowedMethods.includes(method)) {
-    throw new Error(METHOD_ERRORS[toolName]);
+    throw new ClientError(METHOD_ERRORS[toolName]);
   }
   checkHeaders(input);
   const url = await checkRoute(adapter, input);
@@ -562,6 +588,10 @@ async function createProfile(
     target = await resolveTarget(url.hostname, blackfireConfig.allowInsecureTargets);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    // A route host with no address is the app's to fix; another resolver failure is a server fault.
+    if (code === 'ENOTFOUND' || code === 'ENODATA') {
+      throw new ClientError(`${url.origin} could not be reached: ${code}.`, { cause: error });
+    }
     if (code) {
       throw new Error(`${url.origin} could not be reached: ${code}.`, { cause: error });
     }
