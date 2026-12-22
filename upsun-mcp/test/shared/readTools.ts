@@ -19,7 +19,7 @@ export interface Fixture {
   profileUuid?: string;
   /** An application name from list-continuous-profiling-apps. */
   profilingApp?: string;
-  /** A URL of a route to profile with create-blackfire-profile; set only against the mock. */
+  /** A URL of a route to profile with create-blackfire-profile, behind FIXTURE_BASIC_AUTH. */
   blackfireTarget?: string;
   /** Why a value could not be read from a malformed tool result; its cases fail. */
   invalid?: Partial<Record<FixtureKey, string>>;
@@ -84,6 +84,9 @@ const json = (text: string): unknown => JSON.parse(text);
  * The API returns the password in clear text; no tool may send it to the agent.
  */
 export const FIXTURE_BASIC_AUTH = { user: 'mcp-e2e', password: 'mcp-e2e-redaction-check' };
+const BASIC_AUTH_HEADER = `Basic ${Buffer.from(
+  `${FIXTURE_BASIC_AUTH.user}:${FIXTURE_BASIC_AUTH.password}`
+).toString('base64')}`;
 const hidesBasicAuth = (text: string): void => {
   expect(text).not.toContain(FIXTURE_BASIC_AUTH.password);
   // The deployed routes hold the password as a crypt hash.
@@ -355,13 +358,24 @@ const CASES: ToolCase[] = [
   },
   {
     tool: 'create-blackfire-profile',
-    args: f => ({ ...env(f), method: 'GET', title: 'Read tools case', url: f.blackfireTarget }),
+    args: f => ({
+      ...env(f),
+      method: 'GET',
+      title: 'Read tools case',
+      url: f.blackfireTarget,
+      headers: { Authorization: BASIC_AUTH_HEADER },
+    }),
     needs: 'blackfireTarget',
-    check: (text, f) =>
-      expect(json(text)).toMatchObject({
-        status: 'finished',
+    observability: true,
+    check: (text, f) => {
+      const reply = json(text);
+      expect(reply).toMatchObject({
+        http_status: 200,
         next: { tool: 'get-environment-profile', arguments: { ...env(f), view: 'graph' } },
-      }),
+      });
+      // The tool returns "pending" when Blackfire needs more than its call limit; the profile still exists.
+      expect(['finished', 'pending']).toContain((reply as { status: unknown }).status);
+    },
   },
 ];
 

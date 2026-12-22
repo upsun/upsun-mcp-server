@@ -98,7 +98,12 @@ The server runs on an Upsun project with two environments:
    profiling endpoints fail, so `MCP_E2E_SKIP_OBSERVABILITY=1` skips them,
    with the log tools:
 
+   The staging fixture is the `mcp-e2e-fixture` project in your own staging
+   organization. The weekly staging reset deletes it; the setup script finds
+   it, or creates it again, and prints its ID:
+
    ```bash
+   (cd upsun-mcp && MCP_E2E_ORGANIZATION=<your-staging-org> MCP_E2E_REGION=<region> npm run test:e2e:setup)
    (cd upsun-mcp && MCP_E2E_SKIP_OBSERVABILITY=1 MCP_E2E_PROJECT=<staging-fixture> npm run test:e2e)
    ```
 
@@ -121,7 +126,13 @@ The server runs on an Upsun project with two environments:
    profiling tools against a real pipeline. Read the list of skipped cases:
    each one is a tool that the run did not check.
 
+   The production fixture is the `mcp-e2e-fixture` project in the
+   `upsun-internal` organization. The setup script prints its ID, and
+   deploys the fixture app to it again. It does not create this project:
+   when it is gone, create it as "End-to-end tests" in `README.md` says.
+
    ```bash
+   (cd upsun-mcp && MCP_E2E_TARGET=production npm run test:e2e:setup)
    (cd upsun-mcp && MCP_E2E_TARGET=production MCP_E2E_PROJECT=<production-fixture> npm run test:e2e)
    ```
 
