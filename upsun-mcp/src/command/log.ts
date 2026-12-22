@@ -179,8 +179,6 @@ function compactBody(body: unknown): unknown {
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerLog(adapter: McpAdapter): void {
-  log.info('Register Log Handlers');
-
   adapter.server.registerTool(
     'get-environment-log-overview',
     {

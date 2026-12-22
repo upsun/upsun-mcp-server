@@ -50,14 +50,14 @@ describe('createShutdownHandler', () => {
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('should exit 1 when flush stalls past the timeout', () => {
+  it('should exit 1 when flush stalls past the timeout', async () => {
     const flush = jest.fn(() => new Promise<void>(() => {}));
 
     void createShutdownHandler(flush, 1000)();
     jest.advanceTimersByTime(999);
     expect(exitSpy).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(1);
+    await jest.advanceTimersByTimeAsync(1);
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 });

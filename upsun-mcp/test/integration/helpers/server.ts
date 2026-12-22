@@ -8,14 +8,23 @@ const ENTRYPOINT = join(dirname(fileURLToPath(import.meta.url)), '../../../build
 /** The built server (`build/index.js`), run as a child process. */
 export class ServerProcess {
   private output = '';
+  private stdout = '';
+  /** The exit code, once the process ended and all its output arrived. */
+  private readonly closed: Promise<number | null>;
+  private readonly exited: Promise<unknown>;
 
   private constructor(
     private readonly child: ChildProcess,
     readonly url: string
   ) {
+    this.closed = new Promise(resolve => child.once('close', resolve));
+    this.exited = new Promise(resolve => child.once('exit', resolve));
     for (const stream of [child.stdout, child.stderr]) {
       stream?.on('data', chunk => {
         this.output += chunk;
+        if (stream === child.stdout) {
+          this.stdout += chunk;
+        }
         // MCP_INTEGRATION_LOG_LEVEL shows the server's logs.
         if (process.env.MCP_INTEGRATION_LOG_LEVEL) {
           process.stderr.write(chunk);
@@ -60,13 +69,37 @@ export class ServerProcess {
     return server;
   }
 
-  async stop(): Promise<void> {
-    if (this.child.exitCode !== null) {
-      return;
-    }
-    const exited = new Promise(resolve => this.child.once('exit', resolve));
+  /** The lines that the server wrote to stdout so far. */
+  get stdoutLines(): string[] {
+    return this.stdout.split('\n').filter(line => line !== '');
+  }
+
+  /** Closes the reading end of the server's stdout, as when the log collector stops first. */
+  closeStdout(): void {
+    this.child.stdout?.destroy();
+  }
+
+  /** Stops reading the server's stdout but keeps it open, as when the log collector stalls. */
+  pauseStdout(): void {
+    this.child.stdout?.pause();
+  }
+
+  resumeStdout(): void {
+    this.child.stdout?.resume();
+  }
+
+  /** Sends SIGTERM and returns the exit code, or null when the server had to be killed after 8 s. */
+  async stop(): Promise<number | null> {
     this.child.kill('SIGTERM');
-    await exited;
+    const killTimer = setTimeout(() => this.child.kill('SIGKILL'), 8_000);
+    try {
+      await this.exited;
+      // A paused stdout never closes.
+      this.resumeStdout();
+      return await this.closed;
+    } finally {
+      clearTimeout(killTimer);
+    }
   }
 
   private async waitForHealth(timeoutMs = 15_000): Promise<void> {

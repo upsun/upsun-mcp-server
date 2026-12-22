@@ -34,8 +34,6 @@ import { EnvironmentBackupsApi, Resources8InitEnum } from 'upsun-sdk-node';
  * ```
  */
 export function registerBackup(adapter: McpAdapter): void {
-  log.info('Register Backup Handlers');
-
   /**
    * Tool: create-backup
    * Creates a new backup of an environment.

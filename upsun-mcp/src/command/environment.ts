@@ -86,8 +86,6 @@ function sixKeyReply(result: unknown): Record<string, unknown> {
  * ```
  */
 export function registerEnvironment(adapter: McpAdapter): void {
-  log.info('Register Environment Handlers');
-
   /**
    * Tool: activate-environment
    * Activates a previously paused environment, making it available for use.

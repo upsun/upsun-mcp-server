@@ -33,8 +33,6 @@ const log = createLogger('MCP:Tool:domain-commands');
  * ```
  */
 export function registerDomain(adapter: McpAdapter): void {
-  log.info('Register Domain Handlers');
-
   /**
    * Tool: add-domain
    * Adds a new custom domain to a project.

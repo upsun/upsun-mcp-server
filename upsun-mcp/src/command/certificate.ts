@@ -32,8 +32,6 @@ const log = createLogger('MCP:Tool:certificate-commands');
  * ```
  */
 export function registerCertificate(adapter: McpAdapter): void {
-  log.info('Register Certificate Handlers');
-
   /**
    * Tool: add-certificate
    * Adds a custom SSL/TLS certificate to a project.

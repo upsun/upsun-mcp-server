@@ -253,8 +253,6 @@ export async function readActivityLog(
  * ```
  */
 export function registerActivity(adapter: McpAdapter): void {
-  log.info('Register Activity Handlers');
-
   /**
    * Tool: cancel-activity
    * Cancels a running or pending activity.

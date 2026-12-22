@@ -315,7 +315,6 @@ Configuration:
   
   Storage:
     - Token Storage Strategy: ${storageConfig.tokenStorageStrategy}
-    - Redis DSN: ${storageConfig.redisDsn}
     - Debug: ${storageConfig.debug || 'not set'}
   
   OpenTelemetry:
