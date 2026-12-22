@@ -8,9 +8,10 @@ const skipped = config.createProject ? '' : ' (skipped: MCP_E2E_CREATE_PROJECT i
 
 suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
   const title = `mcp-e2e-create-${Date.now()}`;
-  let session: McpSession;
-  let organizationId: string;
+  let session: McpSession | undefined;
+  let organizationId: string | undefined;
   let region: string;
+  let renewals = 0;
 
   async function createdProjects(): Promise<
     { id: string; status: string; subscriptionId: string }[]
@@ -18,7 +19,7 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
     const found = [];
     let pageLink: string | undefined;
     do {
-      const page = await session.callJson('list-project', {
+      const page = await session!.callJson('list-project', {
         organization_id: organizationId,
         ...(pageLink && { page_link: pageLink }),
       });
@@ -36,6 +37,7 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
         token: async () => token,
         onUnauthorized: async () => {
           token = await renewCliAccessToken(config.cli, token);
+          renewals++;
         },
       },
       { 'enable-write': 'true' }
@@ -46,16 +48,26 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
   });
 
   afterAll(async () => {
-    for (const { id } of await createdProjects()) {
-      await session.callText('delete-project', { project_id: id });
+    const errors: unknown[] = [];
+    try {
+      for (const { id } of organizationId ? await createdProjects() : []) {
+        await session!
+          .callText('delete-project', { project_id: id })
+          .catch(error => errors.push(`project ${id}: ${error}`));
+      }
+    } finally {
+      await session?.close();
     }
-    await session.close();
+    if (errors.length > 0) {
+      throw new Error(`Delete these projects by hand. ${errors.join('; ')}`);
+    }
   });
 
   // The platform revokes the token of the caller while it creates the project. The client then
   // renews its token and sends the refused call again.
   it('creates one project when the client renews its token during the creation', async () => {
-    const subscription = await session.callJson('create-project', {
+    renewals = 0;
+    const subscription = await session!.callJson('create-project', {
       organization_id: organizationId,
       region_host: region,
       name: title,
@@ -63,9 +75,11 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
 
     const deadline = Date.now() + 180_000;
     let projects = await createdProjects();
-    while (!projects.some(project => project.status === 'active')) {
+    while (renewals === 0 || !projects.some(project => project.status === 'active')) {
       if (Date.now() > deadline) {
-        throw new Error(`${title} is not active after 180 s: ${JSON.stringify(projects)}`);
+        throw new Error(
+          `No active project or no token renewal after 180 s: ${renewals} renewals, ${JSON.stringify(projects)}`
+        );
       }
       await new Promise(resolve => setTimeout(resolve, 3_000));
       projects = await createdProjects();
