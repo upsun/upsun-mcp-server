@@ -951,7 +951,7 @@ MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 | `MCP_E2E_TARGET` | `staging` | `staging` or `production`: sets the defaults below |
 | `MCP_E2E_URL` | from the target | Server URL, without `/mcp` |
 | `MCP_E2E_AUTH_URL` | from the target | Expected authorization server |
-| `MCP_E2E_CLI` | from the target | CLI that prints the token and that `test:e2e:setup` uses |
+| `MCP_E2E_CLI` | from the target | CLI that prints the token and that `test:e2e:setup` uses. The setup stops when this CLI is not on the target. |
 | `MCP_E2E_SKIP_OBSERVABILITY` | unset | `1` skips the log, Observability and profiling tools. Set it on staging, where the Observability and profiling endpoints fail. |
 
 The end-to-end and integration suites run the same read-tool cases: to cover a new read tool or a fixed bug, add a

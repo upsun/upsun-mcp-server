@@ -6,8 +6,8 @@ set -euo pipefail
 title=mcp-e2e-fixture
 
 case "${MCP_E2E_TARGET:-staging}" in
-  staging) default_cli=upsunstg default_org= ;;
-  production) default_cli=upsun default_org=upsun-internal ;;
+  staging) default_cli=upsunstg default_org= issuer=https://auth.upsun.plat.farm ;;
+  production) default_cli=upsun default_org=upsun-internal issuer=https://auth.upsun.com ;;
   *) echo "MCP_E2E_TARGET must be one of: staging, production" >&2; exit 1 ;;
 esac
 cli="${MCP_E2E_CLI:-$default_cli}"
@@ -16,6 +16,25 @@ if [[ -z "$org" ]]; then
   echo "Set MCP_E2E_ORGANIZATION to the organization name or ID" >&2
   exit 1
 fi
+
+# MCP_E2E_CLI can point to the other target, where the force-push below would overwrite the fixture.
+if ! token="$("$cli" auth:token)"; then
+  echo "$cli auth:token failed. Run: $cli login" >&2
+  exit 1
+fi
+# A JSON parse error quotes its input, so hide the output of node: it could show a part of the token.
+if ! cli_issuer="$(node -e '
+  const payload = require("node:fs").readFileSync(0, "utf8").split(".")[1];
+  console.log(JSON.parse(Buffer.from(payload, "base64url")).iss);
+' <<<"$token" 2>/dev/null)"; then
+  echo "$cli auth:token did not print a JWT access token" >&2
+  exit 1
+fi
+if [[ "$cli_issuer" != "$issuer" ]]; then
+  echo "$cli uses $cli_issuer, but the ${MCP_E2E_TARGET:-staging} target needs $issuer. Check MCP_E2E_CLI and MCP_E2E_TARGET." >&2
+  exit 1
+fi
+
 app_src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test/e2e/fixture-app" && pwd)"
 
 # --title is a case-insensitive search, so keep the exact matches only.
