@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http';
 import * as core from 'express-serve-static-core';
 import express from 'express';
 
@@ -38,7 +39,10 @@ function handleHttpError(
     return;
   }
   const status = httpStatus(error) ?? 500;
-  const message = status < 500 ? (error as Error).message : 'Internal server error';
+  const message =
+    status < 500 && error instanceof Error && error.message
+      ? error.message
+      : (STATUS_CODES[status] ?? 'Unknown error');
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });
 }
 

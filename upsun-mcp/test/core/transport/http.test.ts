@@ -277,17 +277,23 @@ describe('HttpTransport', () => {
     });
   });
 
-  it('should hide the message of an unexpected error', async () => {
-    const handle = jest
-      .spyOn(HttpTransport.prototype, 'handle')
-      .mockRejectedValue(new Error('failed in /app/server/path'));
+  it.each([
+    [
+      'an unexpected error with no detail',
+      new Error('failed in /app/server/path'),
+      500,
+      'Internal Server Error',
+    ],
+    ['a client error that has no message', { status: 400 }, 400, 'Bad Request'],
+  ])('should answer %s with the text of its status', async (_, error, status, message) => {
+    const handle = jest.spyOn(HttpTransport.prototype, 'handle').mockRejectedValue(error);
     try {
       gateway = new GatewayServer(StubAdapter as any, undefined, auth.verifier());
 
       const res = await post({ 'upsun-api-token': 'the-key' }, initialize);
 
-      expect(res.status).toBe(500);
-      expect(res.body.error.message).toBe('Internal server error');
+      expect(res.status).toBe(status);
+      expect(res.body.error).toEqual({ code: -32000, message });
     } finally {
       handle.mockRestore();
     }
