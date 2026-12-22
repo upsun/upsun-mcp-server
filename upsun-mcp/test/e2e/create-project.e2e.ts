@@ -1,5 +1,5 @@
 import { McpSession } from '../shared/mcp.js';
-import { loadConfig } from './helpers/config.js';
+import { loadConfig, requireStagingToken } from './helpers/config.js';
 import { cliAccessToken, renewCliAccessToken } from './helpers/token.js';
 
 const config = loadConfig();
@@ -12,6 +12,7 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
   let organizationId: string | undefined;
   let region: string;
   let renewals = 0;
+  let createSent = false;
 
   async function createdProjects(): Promise<
     { id: string; status: string; subscriptionId: string }[]
@@ -31,6 +32,7 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
 
   beforeAll(async () => {
     let token = cliAccessToken(config.cli);
+    requireStagingToken(token);
     session = await McpSession.open(
       config.mcpUrl,
       {
@@ -51,7 +53,10 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
     const errors: unknown[] = [];
     let projects: { id: string }[] = [];
     try {
-      projects = organizationId ? await createdProjects() : [];
+      projects = createSent ? await createdProjects() : [];
+      if (createSent && projects.length === 0) {
+        errors.push('list-project does not show the project');
+      }
     } catch (error) {
       errors.push(error);
     }
@@ -62,7 +67,9 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
     }
     await session?.close();
     if (errors.length > 0) {
-      throw new Error(`Delete the projects named ${title} by hand. ${errors.join('; ')}`);
+      throw new Error(
+        `Look for projects named ${title}, and delete them by hand. ${errors.join('; ')}`
+      );
     }
   });
 
@@ -70,6 +77,7 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
   // renews its token and sends the refused call again.
   it('creates one project when the client renews its token during the creation', async () => {
     renewals = 0;
+    createSent = true;
     const subscription = await session!.callJson('create-project', {
       organization_id: organizationId,
       region_host: region,

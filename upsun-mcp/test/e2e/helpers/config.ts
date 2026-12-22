@@ -27,6 +27,14 @@ export interface E2eConfig {
   createProject: boolean;
 }
 
+/** Fails unless staging Auth issued the token. A server accepts only the tokens of its own Auth. */
+export function requireStagingToken(token: string): void {
+  const { iss } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+  if (iss !== TARGETS.staging.authUrl) {
+    throw new Error(`This test writes to staging only, but the issuer of the token is ${iss}.`);
+  }
+}
+
 function flag(name: string): boolean {
   const value = process.env[name];
   if (value === undefined || value === '') {
