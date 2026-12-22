@@ -84,12 +84,24 @@ export const jsonOptions: pino.LoggerOptions = {
 
 const level = toPinoLevel(getLogLevel());
 
+// Bounds the memory that the waiting lines use when the reader of stdout stalls.
+const MAX_BUFFERED_BYTES = 1024 * 1024;
+
+/** Asynchronous, so a stalled reader of stdout does not block the server. */
+const stdout =
+  appConfig.nodeEnv === 'production'
+    ? pino.destination({
+        sync: false,
+        maxLength: MAX_BUFFERED_BYTES,
+        // With the default of 0, flush() calls back before the write ends.
+        minLength: 1,
+      })
+    : undefined;
+
 // Create the base Pino logger instance
 const basePinoLogger =
-  appConfig.nodeEnv === 'production'
-    ? // Synchronous: with the default asynchronous output, the flush at exit never ends when the
-      // reader of stdout stops first.
-      pino({ ...jsonOptions, level }, pino.destination({ sync: true }))
+  stdout !== undefined
+    ? pino({ ...jsonOptions, level }, stdout)
     : pino({
         level,
         // Development: Pretty formatted logs with the requested format
@@ -103,6 +115,36 @@ const basePinoLogger =
           },
         },
       });
+
+let droppedLines = 0;
+stdout?.on('drop', () => droppedLines++);
+stdout?.on('drain', () => {
+  if (droppedLines > 0) {
+    const count = droppedLines;
+    droppedLines = 0;
+    basePinoLogger.warn(`Dropped ${count} log lines: the reader of stdout was too slow`);
+  }
+});
+
+/**
+ * Writes the waiting log lines. Call it before `process.exit()`: the flush that pino runs at exit
+ * never ends when the reader of stdout stalled or stopped.
+ *
+ * @param timeoutMs - Time after which the waiting lines are lost
+ */
+export async function flushLogs(timeoutMs: number = 1000): Promise<void> {
+  if (stdout === undefined) return;
+  await new Promise<void>(resolve => {
+    const timer = setTimeout(() => {
+      stdout.flushSync = (): void => {};
+      resolve();
+    }, timeoutMs);
+    stdout.flush(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 /** Puts the first Error in `err`, where pino-pretty also shows it. */
 function toFields(args: unknown[]): { args?: unknown[]; err?: Error } {

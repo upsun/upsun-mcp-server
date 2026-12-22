@@ -11,7 +11,7 @@ import {
   WritableMode,
 } from './authentication.js';
 import { oauth2Config } from './config.js';
-import { createLogger } from './logger.js';
+import { createLogger, flushLogs } from './logger.js';
 import { HttpTransport } from './transport/http.js';
 import { addSpanEvent } from './telemetry.js';
 import { flushSentry } from './errorReporting.js';
@@ -140,6 +140,7 @@ export class GatewayServer<A extends McpAdapter> {
       try {
         await flushSentry(2000);
       } finally {
+        await flushLogs();
         process.exit(1);
       }
     };

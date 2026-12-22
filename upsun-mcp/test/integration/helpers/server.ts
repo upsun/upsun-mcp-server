@@ -11,12 +11,14 @@ export class ServerProcess {
   private stdout = '';
   /** The exit code, once the process ended and all its output arrived. */
   private readonly closed: Promise<number | null>;
+  private readonly exited: Promise<unknown>;
 
   private constructor(
     private readonly child: ChildProcess,
     readonly url: string
   ) {
     this.closed = new Promise(resolve => child.once('close', resolve));
+    this.exited = new Promise(resolve => child.once('exit', resolve));
     for (const stream of [child.stdout, child.stderr]) {
       stream?.on('data', chunk => {
         this.output += chunk;
@@ -77,11 +79,23 @@ export class ServerProcess {
     this.child.stdout?.destroy();
   }
 
+  /** Stops reading the server's stdout but keeps it open, as when the log collector stalls. */
+  pauseStdout(): void {
+    this.child.stdout?.pause();
+  }
+
+  resumeStdout(): void {
+    this.child.stdout?.resume();
+  }
+
   /** Sends SIGTERM and returns the exit code, or null when the server had to be killed after 8 s. */
   async stop(): Promise<number | null> {
     this.child.kill('SIGTERM');
     const killTimer = setTimeout(() => this.child.kill('SIGKILL'), 8_000);
     try {
+      await this.exited;
+      // A paused stdout never closes.
+      this.resumeStdout();
       return await this.closed;
     } finally {
       clearTimeout(killTimer);

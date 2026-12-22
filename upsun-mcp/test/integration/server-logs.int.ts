@@ -60,6 +60,43 @@ describe('production logs', () => {
     server.closeStdout();
     expect(await server.stop()).toBe(0);
   });
+
+  describe('when the reader of stdout stalls', () => {
+    /** Logs about 1.5 MB, more than the pipe and the log buffer hold: DEBUG logs this header. */
+    const fillStdout = (target: ServerProcess) =>
+      Promise.all(
+        Array.from({ length: 125 }, async () => {
+          const response = await listTools(target, { 'enable-write': 'x'.repeat(12_000) });
+          await response.text();
+        })
+      );
+
+    it('still answers requests, then reports the lines that it dropped', async () => {
+      server = await start();
+      server.pauseStdout();
+      await fillStdout(server);
+      const health = await fetch(`${server.url}/health`, { signal: AbortSignal.timeout(3_000) });
+      expect(health.status).toBe(200);
+
+      server.resumeStdout();
+      const isReport = (line: string) => /^Dropped \d+ log lines/.test(JSON.parse(line).msg);
+      const deadline = Date.now() + 5_000;
+      // The last line can be incomplete while the output arrives.
+      while (!server.stdoutLines.slice(0, -1).some(isReport) && Date.now() < deadline) {
+        await listTools(server);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      expect(await server.stop()).toBe(0);
+      expect(server.stdoutLines.some(isReport)).toBe(true);
+    });
+
+    it('exits on SIGTERM', async () => {
+      server = await start();
+      server.pauseStdout();
+      await fillStdout(server);
+      expect(await server.stop()).toBe(0);
+    });
+  });
 });
 
 describe('terminal logs', () => {
