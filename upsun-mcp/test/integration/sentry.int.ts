@@ -172,12 +172,11 @@ describe('Sentry error reports', () => {
     await new Promise(resolve => setTimeout(resolve, 100));
     socket.destroy();
     await closed;
-    h.api.faults.set(environmentsPath, 500);
-    await h.session.callError('list-environment', { project_id: SEED.projectId });
+    // Sentry's Dedupe drops an event equal to the one before it: the test before ends with a list-environment event.
+    h.api.faults.set(projectPath, 500);
+    await h.session.callError('info-project', { project_id: SEED.projectId });
 
-    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
-      'list-environment',
-    ]);
+    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual(['info-project']);
   });
 
   it('sends no event for an API key that Upsun Auth refuses', async () => {
