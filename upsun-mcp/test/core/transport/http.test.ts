@@ -287,6 +287,18 @@ describe('HttpTransport', () => {
       'Internal Server Error',
     ],
     ['a client error that has no message', { status: 400 }, 400, 'Bad Request'],
+    [
+      'an error with a success status',
+      Object.assign(new Error('failed in /app/server/path'), { status: 200 }),
+      500,
+      'Internal Server Error',
+    ],
+    [
+      'an error with a status that HTTP does not have',
+      Object.assign(new Error('failed in /app/server/path'), { status: 1000 }),
+      500,
+      'Internal Server Error',
+    ],
   ])('should answer %s with the text of its status', async (_, error, status, message) => {
     const handle = jest.spyOn(HttpTransport.prototype, 'handle').mockRejectedValue(error);
     try {
