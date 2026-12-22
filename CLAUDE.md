@@ -19,6 +19,16 @@ Read tools add `full: Schema.full()` to the schema and return
 A tool throws `ClientError` (`src/core/errorReporting.ts`) for an input error
 that the caller can fix. Sentry gets every other error.
 
+Output schemas run in shadow: `OUTPUT_SCHEMAS` in `src/core/outputSchemas.ts`
+maps a tool to a schema of its JSON text, which no tool declares to MCP yet.
+`ToolWrapper` checks each output and never changes it. A violation (a result
+that a real `outputSchema` would reject) goes to Sentry as a warning, once an
+hour per path; a drift (a key unknown to the spec) goes to the logs and spans
+only. To add a tool, write its schema from the OpenAPI spec, with
+`z.looseObject` and the shape that the tool really returns (camelCase for
+`get()`, snake_case for `list()`). The shared read cases then fail on any
+violation, in the e2e and integration suites.
+
 ## Gotchas
 
 - Write tools are off by default; only the `enable-write` header enables them.

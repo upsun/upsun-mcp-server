@@ -1,4 +1,5 @@
 import type { McpSession } from './mcp.js';
+import { checkOutput, OUTPUT_SCHEMAS } from '../../src/core/outputSchemas.js';
 
 /** IDs that feed the read tools: seed data of the mock, or values read from a fixture project. */
 export interface Fixture {
@@ -428,8 +429,16 @@ export function describeReadTools(
         continue;
       }
       it(name, async () => {
-        const text = await session().callText(c.tool, c.args(fixture));
+        const args = c.args(fixture);
+        const text = await session().callText(c.tool, args);
         c.check?.(text, fixture);
+        // The server checks this schema in shadow only: here a violation fails the case.
+        if (OUTPUT_SCHEMAS.has(c.tool) && args.full !== true) {
+          const violations = checkOutput(c.tool, JSON.parse(text)).filter(
+            finding => finding.kind === 'violation'
+          );
+          expect(violations).toEqual([]);
+        }
       });
     }
 

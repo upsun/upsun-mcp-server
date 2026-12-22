@@ -1,8 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 
-/** An error event that the server sent to the sink. */
+/** An error or message event that the server sent to the sink. */
 export interface SentryEvent {
+  level?: string;
+  message?: string;
+  fingerprint?: string[];
   environment?: string;
   release?: string;
   tags?: Record<string, string>;

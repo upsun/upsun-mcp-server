@@ -218,6 +218,33 @@ describe('Sentry error reports', () => {
     expect(sink.envelopes.join('\n')).not.toContain('DEMO_CUSTOMER_DATA');
   });
 
+  it('sends one warning for an output schema violation, without the output values', async () => {
+    h.api.rawReplies.set(
+      `${environmentsPath}/${SEED.environmentName}/backups`,
+      JSON.stringify([{ id: SEED.backupId, size_used: 'DEMO_CUSTOMER_DATA' }])
+    );
+    const args = { project_id: SEED.projectId, environment_name: SEED.environmentName };
+    await h.session.callText('list-backup', args);
+    // The second call finds the same violations: the server reports them once per hour.
+    await h.session.callText('list-backup', args);
+
+    const events = await sink.settledEvents(1);
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      expect(event.level).toBe('warning');
+      expect(event.tags).toMatchObject({ tool: 'list-backup' });
+      expect(event.fingerprint?.slice(0, 2)).toEqual(['output-schema', 'list-backup']);
+    }
+    const sizeUsed = events.filter(event => event.tags?.['output.path'] === '$[*].size_used');
+    expect(sizeUsed).toHaveLength(1);
+    expect(sizeUsed[0].message).toBe(
+      'Output schema violation in list-backup at $[*].size_used: invalid_type'
+    );
+    // One event per violated field, not one per call.
+    expect(new Set(events.map(event => event.tags?.['output.path'])).size).toBe(events.length);
+    expect(sink.envelopes.join('\n')).not.toContain('DEMO_CUSTOMER_DATA');
+  });
+
   // The 404 call comes first: if it sent an event, the sink would get it before the 500 event.
   it('sends no event for an upstream 404', async () => {
     h.api.faults.set(projectPath, 404);

@@ -7,6 +7,7 @@ import {
   ClientError,
   isReportable,
   reportError,
+  reportWarning,
   scrubEvent,
   stackParser,
 } from '../../src/core/errorReporting.js';
@@ -341,5 +342,53 @@ describe('initSentry', () => {
     } finally {
       await closeSentry(100);
     }
+  });
+});
+
+describe('reportWarning', () => {
+  const events: ErrorEvent[] = [];
+
+  beforeEach(() => {
+    events.length = 0;
+    Sentry.init({
+      dsn: 'https://public@o1.ingest.sentry.io/1',
+      defaultIntegrations: false,
+      sendClientReports: false,
+      beforeSend: (sent, hint) => {
+        const scrubbed = scrubEvent(sent, hint);
+        if (scrubbed) {
+          events.push(scrubbed);
+        }
+        return null;
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await Sentry.close(100);
+  });
+
+  // scrubEvent drops the events of errors that are not reportable: a message must go through.
+  it('sends a warning message with its fingerprint, tags and extra data', () => {
+    reportWarning('Output schema violation in list-backup at $[*].size_used: invalid_type', {
+      fingerprint: ['output-schema', 'list-backup', '$[*].size_used', 'invalid_type'],
+      tags: { tool: 'list-backup' },
+      extra: { expected: 'int', received: 'string' },
+    });
+
+    expect(events).toHaveLength(1);
+    const [sent] = events;
+    expect(sent.level).toBe('warning');
+    expect(sent.message).toBe(
+      'Output schema violation in list-backup at $[*].size_used: invalid_type'
+    );
+    expect(sent.fingerprint).toEqual([
+      'output-schema',
+      'list-backup',
+      '$[*].size_used',
+      'invalid_type',
+    ]);
+    expect(sent.tags).toMatchObject({ tool: 'list-backup' });
+    expect(sent.extra).toEqual({ expected: 'int', received: 'string' });
   });
 });
