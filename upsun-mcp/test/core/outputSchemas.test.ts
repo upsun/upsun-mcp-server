@@ -38,6 +38,39 @@ function getBackupOutput(overrides: Record<string, unknown> = {}): unknown {
   return JSON.parse(JSON.stringify(BackupFromJSON(rawBackup(overrides))));
 }
 
+/** An item of list-backup. The overrides replace output fields, which the SDK would convert. */
+function listedBackup(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { ...(getBackupOutput() as object), ...overrides };
+}
+
+/** An item of list-activity, which returns the raw API JSON. */
+function rawActivity(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'a1b2c3d4e5f6g',
+    created_at: '2026-12-15T09:27:03.123456+00:00',
+    updated_at: '2026-12-15T09:31:44.654321+00:00',
+    type: 'environment.push',
+    parameters: {},
+    project: 'abcdefghijklm',
+    state: 'complete',
+    result: 'success',
+    started_at: '2026-12-15T09:27:04.123456+00:00',
+    completed_at: '2026-12-15T09:31:44.654321+00:00',
+    completion_percent: 100,
+    failure_reason: null,
+    cancelled_at: null,
+    timings: {},
+    log: '',
+    payload: {},
+    description: null,
+    text: null,
+    expires_at: null,
+    commands: [],
+    _links: { self: { href: 'https://api.upsun.com/activities/a1b2' } },
+    ...overrides,
+  };
+}
+
 function schema(tool: string) {
   const entry = outputSchemaFor(tool);
   if (!entry) {
@@ -47,8 +80,12 @@ function schema(tool: string) {
 }
 
 describe('checkOutput on a valid output', () => {
-  it('finds nothing in a raw backup list, HAL links included', () => {
-    expect(checkOutput('list-backup', [rawBackup(), rawBackup({ index: null })])).toEqual([]);
+  it('finds nothing in a raw activity list, HAL links included', () => {
+    expect(checkOutput('list-activity', [rawActivity()])).toEqual([]);
+  });
+
+  it('finds nothing in the camelCase list-backup output', () => {
+    expect(checkOutput('list-backup', [listedBackup(), listedBackup({ index: null })])).toEqual([]);
   });
 
   it('finds nothing in an empty backup list', () => {
@@ -68,10 +105,10 @@ describe('checkOutput on a valid output', () => {
 
 describe('checkOutput violations', () => {
   it('reports a wrong type with the expected and received types', () => {
-    expect(checkOutput('list-backup', [rawBackup({ size_used: '512' })])).toEqual([
+    expect(checkOutput('list-backup', [listedBackup({ sizeUsed: '512' })])).toEqual([
       {
         kind: 'violation',
-        path: '$[*].size_used',
+        path: '$[*].sizeUsed',
         code: 'invalid_type',
         expected: 'number',
         received: 'string',
@@ -80,7 +117,7 @@ describe('checkOutput violations', () => {
   });
 
   it('reports a non-integer number for a spec integer', () => {
-    expect(checkOutput('list-backup', [rawBackup({ index: 1.5 })])).toEqual([
+    expect(checkOutput('list-backup', [listedBackup({ index: 1.5 })])).toEqual([
       expect.objectContaining({ path: '$[*].index', expected: 'int', received: 'number' }),
     ]);
   });
@@ -102,15 +139,21 @@ describe('checkOutput violations', () => {
   });
 
   it('reports a status that the spec enum does not have', () => {
-    expect(checkOutput('list-backup', [rawBackup({ status: 'PENDING' })])).toEqual([
+    expect(checkOutput('list-backup', [listedBackup({ status: 'PENDING' })])).toEqual([
       expect.objectContaining({ kind: 'violation', path: '$[*].status', code: 'invalid_value' }),
     ]);
   });
 
+  it('names a field of a raw list in snake_case', () => {
+    expect(checkOutput('list-activity', [rawActivity({ created_at: 7 })])).toEqual([
+      expect.objectContaining({ kind: 'violation', path: '$[*].created_at' }),
+    ]);
+  });
+
   it('reports a date-time with no offset', () => {
-    expect(checkOutput('list-backup', [rawBackup({ created_at: '2026-12-15 09:27' })])).toEqual([
+    expect(checkOutput('list-backup', [listedBackup({ createdAt: '2026-12-15 09:27' })])).toEqual([
       expect.objectContaining({
-        path: '$[*].created_at',
+        path: '$[*].createdAt',
         code: 'invalid_format',
         expected: 'datetime',
         received: 'string',
@@ -119,7 +162,7 @@ describe('checkOutput violations', () => {
   });
 
   it('writes a record key as * so the path holds no customer data', () => {
-    const findings = checkOutput('list-backup', [rawBackup({ attributes: { 'acme-team': 7 } })]);
+    const findings = checkOutput('list-backup', [listedBackup({ attributes: { 'acme-team': 7 } })]);
     expect(findings).toEqual([expect.objectContaining({ path: '$[*].attributes.*' })]);
   });
 
@@ -131,15 +174,15 @@ describe('checkOutput violations', () => {
 
   it('keeps one finding per path when many list items share it', () => {
     const findings = checkOutput('list-backup', [
-      rawBackup({ size_used: 'x' }),
-      rawBackup({ size_used: 'y' }),
+      listedBackup({ sizeUsed: 'x' }),
+      listedBackup({ sizeUsed: 'y' }),
     ]);
     expect(findings).toHaveLength(1);
   });
 
   it('holds no value of the output', () => {
     const findings = checkOutput('list-backup', [
-      rawBackup({ size_used: 'acme-size', status: 'acme-status', 'acme new field': 'acme-x' }),
+      listedBackup({ sizeUsed: 'acme-size', status: 'acme-status', 'acme new field': 'acme-x' }),
     ]);
     expect(findings.length).toBeGreaterThan(0);
     expect(JSON.stringify(findings)).not.toMatch(/acme/);
@@ -158,13 +201,13 @@ describe('checkOutput in a oneOf', () => {
 
 describe('checkOutput drift', () => {
   it('reports a field that the spec does not know as drift', () => {
-    expect(checkOutput('list-backup', [rawBackup({ region: 'eu-5' })])).toEqual([
+    expect(checkOutput('list-backup', [listedBackup({ region: 'eu-5' })])).toEqual([
       { kind: 'drift', path: '$[*].region', code: 'unrecognized_keys', received: 'string' },
     ]);
   });
 
   it('does not report the HAL keys as drift', () => {
-    expect(checkOutput('list-backup', [rawBackup({ _embedded: {} })])).toEqual([]);
+    expect(checkOutput('list-backup', [listedBackup({ _embedded: {} })])).toEqual([]);
   });
 
   it('writes an unknown key that is not a field name as <key>', () => {
@@ -190,9 +233,9 @@ describe('the open schemas as JSON Schema', () => {
       validator.getValidator(z.toJSONSchema(schema(tool).open, { io: 'output' }) as never)(payload)
         .valid;
 
-    expect(check('list-backup', [rawBackup()])).toBe(true);
+    expect(check('list-backup', [listedBackup()])).toBe(true);
     expect(check('get-backup', getBackupOutput())).toBe(true);
-    expect(check('list-backup', [rawBackup({ size_used: '512' })])).toBe(false);
+    expect(check('list-backup', [listedBackup({ sizeUsed: '512' })])).toBe(false);
   });
 });
 

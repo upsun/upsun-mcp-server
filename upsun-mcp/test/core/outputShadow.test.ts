@@ -8,18 +8,18 @@ import { outputSchemaFor } from '../../src/core/outputSchemas.js';
 function backup(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'a1b2c3d4e5f6g7h8i9j0k1l2m3',
-    created_at: '2026-12-15T09:27:03.123456+00:00',
-    updated_at: '2026-12-15T09:31:44.654321+00:00',
+    createdAt: '2026-12-15T09:27:03.123Z',
+    updatedAt: '2026-12-15T09:31:44.654Z',
     attributes: {},
     status: 'CREATED',
-    expires_at: null,
+    expiresAt: null,
     index: 3,
-    commit_id: '0123456789abcdef0123456789abcdef01234567',
+    commitId: '0123456789abcdef0123456789abcdef01234567',
     environment: 'acme-main',
     safe: true,
-    size_of_volumes: 1024,
-    size_used: 512,
-    size_object_storage: null,
+    sizeOfVolumes: 1024,
+    sizeUsed: 512,
+    sizeObjectStorage: null,
     deployment: null,
     restorable: true,
     automated: false,
@@ -66,17 +66,17 @@ describe('OutputShadow', () => {
     const findings = new OutputShadow().validate(
       'list-backup',
       PARAMS,
-      result([backup({ size_used: 'acme-secret-size' })])
+      result([backup({ sizeUsed: 'acme-secret-size' })])
     );
 
     expect(findings).toEqual([
-      expect.objectContaining({ kind: 'violation', path: '$[*].size_used' }),
+      expect.objectContaining({ kind: 'violation', path: '$[*].sizeUsed' }),
     ]);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       level: 'warning',
-      fingerprint: ['output-schema', 'list-backup', '$[*].size_used', 'invalid_type'],
-      tags: { tool: 'list-backup', 'output.path': '$[*].size_used', 'output.code': 'invalid_type' },
+      fingerprint: ['output-schema', 'list-backup', '$[*].sizeUsed', 'invalid_type'],
+      tags: { tool: 'list-backup', 'output.path': '$[*].sizeUsed', 'output.code': 'invalid_type' },
     });
     expect(JSON.stringify(events)).not.toContain('acme');
   });
@@ -96,7 +96,7 @@ describe('OutputShadow', () => {
   it('reports a finding once per window, then again after the window', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const shadow = new OutputShadow();
-    const bad = result([backup({ size_used: 'x' })]);
+    const bad = result([backup({ sizeUsed: 'x' })]);
 
     expect(shadow.validate('list-backup', PARAMS, bad)).toHaveLength(1);
     now.mockReturnValue(1_000_000 + REPORT_WINDOW_MS - 1);
@@ -110,7 +110,7 @@ describe('OutputShadow', () => {
   it('reports again after the window even when the finding comes back on each call', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(0);
     const shadow = new OutputShadow();
-    const bad = result([backup({ size_used: 'x' })]);
+    const bad = result([backup({ sizeUsed: 'x' })]);
 
     shadow.validate('list-backup', PARAMS, bad);
     for (let t = REPORT_WINDOW_MS / 4; t < REPORT_WINDOW_MS; t += REPORT_WINDOW_MS / 4) {
@@ -123,7 +123,7 @@ describe('OutputShadow', () => {
 
   it('keeps separate windows for separate findings', () => {
     const shadow = new OutputShadow();
-    shadow.validate('list-backup', PARAMS, result([backup({ size_used: 'x' })]));
+    shadow.validate('list-backup', PARAMS, result([backup({ sizeUsed: 'x' })]));
     expect(shadow.validate('list-backup', PARAMS, result([backup({ index: 'x' })]))).toHaveLength(
       1
     );
@@ -134,14 +134,14 @@ describe('OutputShadow', () => {
       'a call with full: true',
       'list-backup',
       { ...PARAMS, full: true },
-      result([backup({ size_used: 'x' })]),
+      result([backup({ sizeUsed: 'x' })]),
     ],
-    ['a tool with no schema', 'get-activity-log', PARAMS, result({ size_used: 'x' })],
+    ['a tool with no schema', 'get-activity-log', PARAMS, result({ sizeUsed: 'x' })],
     [
       'an error result',
       'list-backup',
       PARAMS,
-      { ...result([backup({ size_used: 'x' })]), isError: true },
+      { ...result([backup({ sizeUsed: 'x' })]), isError: true },
     ],
     ['a result with no text', 'list-backup', PARAMS, { content: [] }],
     [
@@ -157,7 +157,7 @@ describe('OutputShadow', () => {
   });
 
   it('checks nothing for a text longer than 512 KiB', () => {
-    const big = [backup({ size_used: 'x', commit_id: 'c'.repeat(512 * 1024) })];
+    const big = [backup({ sizeUsed: 'x', commitId: 'c'.repeat(512 * 1024) })];
     expect(new OutputShadow().validate('list-backup', PARAMS, result(big))).toEqual([]);
   });
 

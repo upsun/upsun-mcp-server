@@ -236,10 +236,10 @@ describe('Sentry error reports', () => {
       expect(event.tags).toMatchObject({ tool: 'list-backup' });
       expect(event.fingerprint?.slice(0, 2)).toEqual(['output-schema', 'list-backup']);
     }
-    const sizeUsed = events.filter(event => event.tags?.['output.path'] === '$[*].size_used');
+    const sizeUsed = events.filter(event => event.tags?.['output.path'] === '$[*].sizeUsed');
     expect(sizeUsed).toHaveLength(1);
     expect(sizeUsed[0].message).toBe(
-      'Output schema violation in list-backup at $[*].size_used: invalid_type'
+      'Output schema violation in list-backup at $[*].sizeUsed: invalid_type'
     );
     // One event per violated field, not one per call.
     expect(new Set(events.map(event => event.tags?.['output.path'])).size).toBe(events.length);

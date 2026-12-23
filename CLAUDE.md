@@ -33,8 +33,9 @@ goes to the logs and spans only. To add a tool:
    `node scripts/extract-output-spec.mjs <spec.json> "GET /path"`. With no
    operation, the script refreshes the file from a new spec.
 2. Add a `TOOL_OUTPUTS` row. Set `casing: 'camel'` when the result went through
-   an SDK `FromJSON` (most `get()`/`info()` calls), `snake` for raw JSON. Use
-   `pick` for a part of the response and `ownKeys` for keys the tool adds.
+   an SDK `FromJSON` (most `get()`/`info()`/`list()` calls), `snake` for raw JSON
+   (`list-activity`, `*Raw()` calls). Use `pick` for a part of the response and
+   `ownKeys` for keys the tool adds.
 3. Run the e2e suite with `MCP_E2E_CHECK_OUTPUT_SCHEMAS=1`: only the real API
    proves the schema. The integration mock sends too few fields.
 

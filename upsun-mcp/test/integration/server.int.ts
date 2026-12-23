@@ -1,4 +1,5 @@
 import { generateKeyPair, SignJWT } from 'jose';
+import { checkOutput } from '../../src/core/outputSchemas.js';
 import { DERIVED_BAD_TOKENS, McpSession, postInitialize } from '../shared/mcp.js';
 import { describeReadTools } from '../shared/readTools.js';
 import type { E2eConfig } from '../e2e/helpers/config.js';
@@ -61,6 +62,12 @@ describe('bearer token verification (AI-231)', () => {
 });
 
 describe('field names of a list', () => {
+  // A wrong casing in the output schema reports each date as missing or as unknown.
+  const expectSchemaCasing = (tool: string, items: unknown): void => {
+    const paths = checkOutput(tool, items).map(finding => finding.path);
+    expect(paths.filter(path => /created_?at/i.test(path))).toEqual([]);
+  };
+
   const project = { project_id: SEED.projectId };
   const environment = { ...project, environment_name: SEED.environmentName };
 
@@ -79,12 +86,14 @@ describe('field names of a list', () => {
     const items = await h.session.callJson(list, listArgs);
     expect(items).toEqual([await h.session.callJson(get, getArgs)]);
     expect(items[0]).toHaveProperty('createdAt', '2026-11-01T10:00:00.000Z');
+    expectSchemaCasing(list, items);
   });
 
   it('list-activity keeps the exact created_at, which starts_at takes, and drops _links', async () => {
     const [activity] = await h.session.callJson('list-activity', project);
     expect(activity).toHaveProperty('created_at', '2026-11-01T10:00:00.000000+00:00');
     expect(activity).not.toHaveProperty('_links');
+    expectSchemaCasing('list-activity', [activity]);
   });
 
   it('list-activity returns _links with full', async () => {
