@@ -57,7 +57,8 @@ export function registerProject(adapter: McpAdapter): void {
       ToolWrapper.trace(
         'create-project',
         async ({ organization_id, name, default_branch, region_host }) => {
-          Assert.notEmpty({ organization_id, region_host, name, default_branch });
+          Assert.pathSegments({ organization_id });
+          Assert.notEmpty({ region_host, name, default_branch });
           log.debug(`Create Project: ${name} in Organization: ${organization_id}`);
           // Do not poll the status here. The platform revokes the caller's access token before the
           // project is active, and a client that gets a 401 sends this call again.
@@ -92,7 +93,7 @@ export function registerProject(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-project', async ({ project_id }) => {
-        Assert.notEmpty({ project_id });
+        Assert.pathSegments({ project_id });
         log.debug(`Delete Project: ${project_id}`);
         // The API answers 204 with no body, and deletes the project in a project.delete activity.
         await adapter.client.projects.delete(project_id);
@@ -121,7 +122,7 @@ export function registerProject(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('info-project', async ({ project_id }) => {
-      Assert.notEmpty({ project_id });
+      Assert.pathSegments({ project_id });
       log.debug(`Get Information of Project: ${project_id}`);
       const result = await adapter.client.projects.info(project_id);
 
@@ -152,7 +153,7 @@ export function registerProject(adapter: McpAdapter): void {
     ToolWrapper.traceWithMetrics(
       'list-project',
       async ({ organization_id, page_size, page_link }) => {
-        Assert.notEmpty({ organization_id });
+        Assert.pathSegments({ organization_id });
         log.debug(`List all my projects in Organization: ${organization_id}`);
         const result = await adapter.client.projects.list(
           organization_id,

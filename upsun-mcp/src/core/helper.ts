@@ -244,6 +244,22 @@ export class Assert {
       throw new ClientError(`Parameter must not be empty: ${empty.join(', ')}.`);
     }
   }
+
+  /**
+   * Refuses an empty string, "." and ".." in a parameter that the request path holds. URL
+   * encoding keeps the dots, so the request would go to a parent path: a DELETE of the domain
+   * ".." becomes a DELETE of its project.
+   *
+   * @param values - The parameters to check, by name
+   * @throws ClientError that names each refused parameter
+   */
+  static pathSegments(values: Record<string, unknown>): void {
+    Assert.notEmpty(values);
+    const dots = Object.keys(values).filter(name => values[name] === '.' || values[name] === '..');
+    if (dots.length > 0) {
+      throw new ClientError(`Parameter must not be "." or "..": ${dots.join(', ')}.`);
+    }
+  }
 }
 
 /**

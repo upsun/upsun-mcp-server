@@ -314,7 +314,10 @@ export function registerObservability(adapter: McpAdapter): void {
       inputSchema: z.object({ ...environmentShape, full: Schema.full() }),
     },
     ToolWrapper.trace('get-environment-observability', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get Observability of Environment ${input.environment_name}`);
       const response = await new EntrypointApi(adapter.client.apiConfig).observabilityEntrypointRaw(
         {
@@ -341,7 +344,10 @@ export function registerObservability(adapter: McpAdapter): void {
       inputSchema: httpBreakdownSchema,
     },
     ToolWrapper.trace('get-environment-http-breakdown', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get HTTP ${input.kind} breakdown of Environment ${input.environment_name}`);
       const request = {
         projectId: input.project_id,
@@ -372,7 +378,10 @@ export function registerObservability(adapter: McpAdapter): void {
       inputSchema: resourcesSchema,
     },
     ToolWrapper.trace('get-environment-resources', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get resources (${input.view}) of Environment ${input.environment_name}`);
       const request = {
         projectId: input.project_id,
@@ -403,7 +412,10 @@ export function registerObservability(adapter: McpAdapter): void {
       inputSchema: serverMetricsSchema,
     },
     ToolWrapper.trace('get-environment-server-metrics', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get server metrics (${input.view}) of Environment ${input.environment_name}`);
       const request = {
         projectId: input.project_id,
@@ -436,7 +448,10 @@ export function registerObservability(adapter: McpAdapter): void {
       inputSchema: transactionsSchema,
     },
     ToolWrapper.trace('get-environment-transactions', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get transactions of Environment ${input.environment_name}`);
       const response = await new BlackfireMonitoringApi(
         adapter.client.apiConfig
@@ -461,7 +476,10 @@ export function registerObservability(adapter: McpAdapter): void {
       inputSchema: topSpansSchema,
     },
     ToolWrapper.trace('get-environment-top-spans', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get top spans of Environment ${input.environment_name}`);
       const { transaction, ...rest } = input;
       const response = await new BlackfireMonitoringApi(

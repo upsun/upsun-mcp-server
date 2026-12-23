@@ -576,12 +576,8 @@ async function profileRequest(
   input: ProfileInput,
   signal?: AbortSignal
 ): Promise<ReturnType<typeof Response.json>> {
-  Assert.notEmpty({
-    project_id: input.project_id,
-    environment_name: input.environment_name,
-    url: input.url,
-    method: input.method,
-  });
+  Assert.pathSegments({ project_id: input.project_id, environment_name: input.environment_name });
+  Assert.notEmpty({ url: input.url, method: input.method });
   const limit: CallLimit = { deadline: timing.now() + timing.callTimeoutMs, signal };
   const method = input.method.toUpperCase();
   if (!allowedMethods.includes(method)) {

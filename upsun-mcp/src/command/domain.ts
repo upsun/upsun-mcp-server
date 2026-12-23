@@ -56,7 +56,8 @@ export function registerDomain(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('add-domain', async ({ project_id, domain_name }) => {
-        Assert.notEmpty({ project_id, domain_name });
+        Assert.pathSegments({ project_id });
+        Assert.notEmpty({ domain_name });
         log.debug(`Add Domain ${domain_name} to Project ${project_id}`);
         const result = await adapter.client.domains.add(project_id, domain_name);
 
@@ -87,7 +88,7 @@ export function registerDomain(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-domain', async ({ project_id, domain_name }) => {
-        Assert.notEmpty({ project_id, domain_name });
+        Assert.pathSegments({ project_id, domain_name });
         log.debug(`Delete Domain ${domain_name} from Project ${project_id}`);
         const result = await adapter.client.domains.delete(project_id, domain_name);
 
@@ -117,7 +118,7 @@ export function registerDomain(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-domain', async ({ project_id, domain_name }) => {
-      Assert.notEmpty({ project_id, domain_name });
+      Assert.pathSegments({ project_id, domain_name });
       log.debug(`Get Domain ${domain_name} in Project ${project_id}`);
       const result = await adapter.client.domains.get(project_id, domain_name);
 
@@ -144,7 +145,7 @@ export function registerDomain(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('list-domain', async ({ project_id }) => {
-      Assert.notEmpty({ project_id });
+      Assert.pathSegments({ project_id });
       log.debug(`List Domains in Project ${project_id}`);
       const result = await adapter.client.domains.list(project_id);
 
@@ -175,7 +176,7 @@ export function registerDomain(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('update-domain', async ({ project_id, domain_name, is_default }) => {
-        Assert.notEmpty({ project_id, domain_name });
+        Assert.pathSegments({ project_id, domain_name });
         log.debug(`Update Domain ${domain_name} in Project ${project_id}`);
         const result = await adapter.client.domains.update(project_id, domain_name, {
           isDefault: is_default,

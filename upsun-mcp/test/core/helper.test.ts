@@ -287,6 +287,24 @@ describe('Helper Module', () => {
     });
   });
 
+  describe('Assert.pathSegments', () => {
+    it.each(['.', '..'])('refuses %s with a ClientError that names the parameter', value => {
+      const check = () => Assert.pathSegments({ project_id: 'p', environment_name: value });
+      expect(check).toThrow(ClientError);
+      expect(check).toThrow('Parameter must not be "." or "..": environment_name.');
+    });
+
+    it('refuses an empty value', () => {
+      expect(() => Assert.pathSegments({ project_id: '' })).toThrow(
+        'Parameter must not be empty: project_id.'
+      );
+    });
+
+    it('accepts a value that contains dots', () => {
+      expect(() => Assert.pathSegments({ domain_name: 'www.example.com' })).not.toThrow();
+    });
+  });
+
   describe('Response class', () => {
     describe('text', () => {
       it('should create a text response with correct structure', () => {

@@ -134,7 +134,10 @@ export function registerProfiling(adapter: McpAdapter): void {
       inputSchema: listProfilesSchema,
     },
     ToolWrapper.trace('list-environment-profiles', async (input: ListProfilesInput) => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`List profiles of Environment ${input.environment_name}`);
       const filters = Object.fromEntries(
         SELECT_FILTERS.map(name => [name, toFilterSelect(input[name], input[`${name}_mode`])])
@@ -179,7 +182,10 @@ export function registerProfiling(adapter: McpAdapter): void {
       }),
     },
     ToolWrapper.trace('get-environment-profile-recommendations', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get profile recommendations of Environment ${input.environment_name}`);
       const response = await new BlackfireProfilingApi(
         adapter.client.apiConfig
@@ -217,7 +223,10 @@ export function registerProfiling(adapter: McpAdapter): void {
       }),
     },
     ToolWrapper.trace('get-environment-profile', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get profile ${input.uuid} (${input.view})`);
       const request = {
         projectId: input.project_id,

@@ -69,7 +69,7 @@ export function registerRoute(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-route', async ({ project_id, environment_name, route_id }) => {
-      Assert.notEmpty({ project_id, environment_name });
+      Assert.pathSegments({ project_id, environment_name });
       log.debug(
         `Get Route: ${route_id || 'primary'} in Environment: ${environment_name} of Project: ${project_id}`
       );
@@ -116,7 +116,7 @@ export function registerRoute(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('list-route', async ({ project_id, environment_name }) => {
-      Assert.notEmpty({ project_id, environment_name });
+      Assert.pathSegments({ project_id, environment_name });
       log.debug(`List Routes in Environment: ${environment_name} of Project: ${project_id}`);
       const routes = await deployedRoutes(adapter, project_id, environment_name);
 

@@ -33,25 +33,44 @@ const VALID: Record<string, string> = {
   to: '2026-12-01T11:00:00Z',
 };
 
+/** The parameters that the request path holds. */
+const IN_PATH = [
+  'project_id',
+  'environment_name',
+  'activity_id',
+  'backup_id',
+  'certificate_id',
+  'domain_name',
+  'organization_id',
+  'user_id',
+  'key_id',
+];
+
 interface Property {
   type?: string;
   enum?: string[];
   default?: unknown;
 }
 
-describe('an empty parameter that is required or has a default value', () => {
-  it('gives an error that names it, with no API request and no Sentry event, in every tool', async () => {
+describe('a parameter value that no request can use', () => {
+  // Empty: required parameters, and parameters with a default value. "." and "..": path parameters.
+  it('gives an error that names the parameter, with no API request and no Sentry event, in every tool', async () => {
     const wrong: string[] = [];
     let calls = 0;
-    const checkEmpty = async (tool: string, args: Record<string, unknown>, name: string) => {
+    const check = async (
+      tool: string,
+      args: Record<string, unknown>,
+      name: string,
+      value: string
+    ) => {
       calls++;
       const before = h.api.requests.length;
-      const error = await h.session.callError(tool, { ...args, [name]: '' }).catch(String);
+      const error = await h.session.callError(tool, { ...args, [name]: value }).catch(String);
       const sent = h.api.requests.slice(before).map(({ method, path }) => `${method} ${path}`);
       // The message of a schema error starts with the tool name, which can hold the parameter name.
       const named = new RegExp(`(: |, )${name}\\b`).test(error);
       if (!named || sent.length > 0) {
-        wrong.push(`${tool} ${name}: ${error} [${sent.join(', ')}]`);
+        wrong.push(`${tool} ${name}="${value}": ${error} [${sent.join(', ')}]`);
       }
     };
 
@@ -72,13 +91,19 @@ describe('an empty parameter that is required or has a default value', () => {
       for (const [name, property] of Object.entries(properties)) {
         const needsValue = required.includes(name) || property.default !== undefined;
         if (needsValue && property.type === 'string' && !property.enum) {
-          await checkEmpty(tool, args, name);
+          await check(tool, args, name, '');
+        }
+        // add-domain sends the domain name in the body.
+        const inPath = IN_PATH.includes(name) && !(tool === 'add-domain' && name === 'domain_name');
+        if (inPath && required.includes(name)) {
+          await check(tool, args, name, '.');
+          await check(tool, args, name, '..');
         }
       }
     }
 
     expect(wrong).toEqual([]);
-    expect(calls).toBeGreaterThan(100);
+    expect(calls).toBeGreaterThan(300);
 
     // This event comes last: an event of a call above would reach the sink before it.
     h.api.faults.set(`/projects/${SEED.projectId}`, 500);

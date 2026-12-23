@@ -58,7 +58,7 @@ export function registerBackup(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('create-backup', async ({ project_id, environment_name, is_live }) => {
-        Assert.notEmpty({ project_id, environment_name });
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(
           `Create Backup in Project ${project_id}, Environment ${environment_name}, is_live: ${is_live}`
         );
@@ -92,7 +92,7 @@ export function registerBackup(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-backup', async ({ project_id, environment_name, backup_id }) => {
-        Assert.notEmpty({ project_id, environment_name, backup_id });
+        Assert.pathSegments({ project_id, environment_name, backup_id });
         log.debug(
           `Delete Backup ${backup_id} in Project ${project_id}, Environment ${environment_name}`
         );
@@ -125,7 +125,7 @@ export function registerBackup(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-backup', async ({ project_id, environment_name, backup_id }) => {
-      Assert.notEmpty({ project_id, environment_name, backup_id });
+      Assert.pathSegments({ project_id, environment_name, backup_id });
       log.debug(
         `Get Backup ${backup_id} in Project ${project_id}, Environment ${environment_name}`
       );
@@ -155,7 +155,7 @@ export function registerBackup(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('list-backup', async ({ project_id, environment_name }) => {
-      Assert.notEmpty({ project_id, environment_name });
+      Assert.pathSegments({ project_id, environment_name });
       log.debug(`List Backups in Project ${project_id}, Environment ${environment_name}`);
       const result = await adapter.client.backups.list(project_id, environment_name);
       return Response.json(result);
@@ -210,7 +210,7 @@ export function registerBackup(adapter: McpAdapter): void {
           no_resources,
           resources_init,
         }) => {
-          Assert.notEmpty({ project_id, environment_name, backup_id });
+          Assert.pathSegments({ project_id, environment_name, backup_id });
           log.debug(
             `Restore Backup ${backup_id} of Environment ${environment_name} to ${target_environment_name ?? environment_name} in Project ${project_id}`
           );

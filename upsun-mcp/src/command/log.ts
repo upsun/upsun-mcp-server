@@ -97,7 +97,7 @@ const LIST_FILTERS = [
 ] as const;
 
 function toSdkRequest(input: LogFilterInput): LogsOverviewRequest {
-  Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+  Assert.pathSegments({ project_id: input.project_id, environment_name: input.environment_name });
   // The API excludes the listed values when the mode is absent, which is the opposite of what a caller usually means.
   for (const name of LIST_FILTERS) {
     if (input[name] !== undefined && input[`${name}_mode`] === undefined) {

@@ -218,7 +218,7 @@ export function summarizeFlamebearer(
  */
 export function registerContinuousProfiling(adapter: McpAdapter): void {
   const appRequest = (input: Record<string, unknown>): GetApplicationTimelineRequest => {
-    Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+    Assert.pathSegments({ project_id: input.project_id, environment_name: input.environment_name });
     return {
       projectId: input.project_id,
       envId: input.environment_name,
@@ -243,7 +243,10 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       inputSchema: z.object({ ...environmentShape, ...optionalTimeRange }),
     },
     ToolWrapper.trace('list-continuous-profiling-apps', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`List continuous profiling apps of Environment ${input.environment_name}`);
       const response = await new ContinuousProfilingApi(
         adapter.client.apiConfig
@@ -325,7 +328,10 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       }),
     },
     ToolWrapper.trace('get-continuous-profiling-merge', async input => {
-      Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Merge continuous profiling data of app ${input.app}`);
       const { project_id, environment_name, app, limit, ...rest } = input;
       const params = toSdkParams({ ...rest, out: rest.out ?? 'flamebearerv2' });
