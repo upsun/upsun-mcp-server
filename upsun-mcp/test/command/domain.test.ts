@@ -1,4 +1,5 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
+import { z } from 'zod';
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerDomain } from '../../src/command/domain.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
@@ -38,12 +39,14 @@ const mockAdapter: McpAdapter = {
 
 describe('Domain Command Module', () => {
   let toolCallbacks: Record<string, any> = {};
+  let toolConfigs: Record<string, any> = {};
   const originalEnv = process.env;
 
   beforeEach(() => {
     setupTestEnvironment(jest, originalEnv);
     jest.clearAllMocks();
     toolCallbacks = {};
+    toolConfigs = {};
 
     // Reset logger mocks
     mockLogger.debug.mockClear();
@@ -59,6 +62,7 @@ describe('Domain Command Module', () => {
       .mockImplementation((name: any, ...args: any[]) => {
         const callback = args[args.length - 1];
         toolCallbacks[name] = callback;
+        toolConfigs[name] = args[0];
         return mockAdapter.server;
       });
     (mockAdapter.client.domains.add as AsyncMock).mockResolvedValue('domain-added');
@@ -78,6 +82,21 @@ describe('Domain Command Module', () => {
     teardownTestEnvironment(originalEnv);
     jest.restoreAllMocks();
   });
+
+  // The OpenAPI spec defines no maximum length for a domain name.
+  it.each(['get-domain', 'delete-domain', 'add-domain'])(
+    '%s accepts a domain name of more than 255 characters',
+    async tool => {
+      registerDomain(mockAdapter);
+      const domainName = `${'a'.repeat(300)}.example.com`;
+      const input = z
+        .object(toolConfigs[tool].inputSchema)
+        .parse({ project_id: 'abcdefghij234', domain_name: domainName });
+      await toolCallbacks[tool](input);
+      const method = tool.replace('-domain', '') as 'get' | 'delete' | 'add';
+      expect(mockDomainsApi[method]).toHaveBeenCalledWith('abcdefghij234', domainName);
+    }
+  );
 
   describe('registerDomain function', () => {
     it('should register all domain tools', () => {

@@ -11,6 +11,7 @@ import {
 } from '../../src/core/helper.js';
 import { z } from 'zod';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
+import { ClientError } from '../../src/core/errorReporting.js';
 import { requestContext } from '../../src/core/requestContext.js';
 
 describe('Helper Module', () => {
@@ -98,23 +99,6 @@ describe('Helper Module', () => {
       });
     });
 
-    describe('projectId', () => {
-      it('should return a string schema with 13 character length requirement', () => {
-        const schema = Schema.projectId();
-        expect(schema).toBeInstanceOf(z.ZodString);
-        expect(schema.parse('1234567890123')).toBe('1234567890123');
-      });
-
-      it('should reject project IDs not exactly 13 characters', () => {
-        const schema = Schema.projectId();
-        expect(() => schema.parse('123456789012')).toThrow('Project ID must be 13 characters long');
-        expect(() => schema.parse('12345678901234')).toThrow(
-          'Project ID must be 13 characters long'
-        );
-        expect(() => schema.parse('')).toThrow('Project ID must be 13 characters long');
-      });
-    });
-
     describe('environmentName', () => {
       it('should return a string schema for environment names', () => {
         const schema = Schema.environmentName();
@@ -142,33 +126,6 @@ describe('Helper Module', () => {
 
       it('should validate organization name strings', () => {
         const schema = Schema.organizationName();
-        expect(() => schema.parse(123)).toThrow();
-        expect(() => schema.parse(null)).toThrow();
-        expect(() => schema.parse(undefined)).toThrow();
-      });
-    });
-
-    describe('domainName', () => {
-      it('should return a string schema with max 255 characters requirement', () => {
-        const schema = Schema.domainName();
-        expect(schema).toBeInstanceOf(z.ZodString);
-        expect(schema.parse('example.com')).toBe('example.com');
-        expect(schema.parse('subdomain.example.com')).toBe('subdomain.example.com');
-
-        const maxLengthDomain = 'a'.repeat(255);
-        expect(schema.parse(maxLengthDomain)).toBe(maxLengthDomain);
-      });
-
-      it('should reject domain names longer than 255 characters', () => {
-        const schema = Schema.domainName();
-        const tooLongDomain = 'a'.repeat(256);
-        expect(() => schema.parse(tooLongDomain)).toThrow(
-          'Domain name must be less than 255 characters'
-        );
-      });
-
-      it('should validate domain name strings', () => {
-        const schema = Schema.domainName();
         expect(() => schema.parse(123)).toThrow();
         expect(() => schema.parse(null)).toThrow();
         expect(() => schema.parse(undefined)).toThrow();
@@ -318,35 +275,33 @@ describe('Helper Module', () => {
     });
   });
 
-  describe('Assert class', () => {
-    describe('projectId', () => {
-      it('should validate project IDs', () => {
-        expect(Assert.projectId('1234567890123')).toBe(true);
-        expect(Assert.projectId('test-project')).toBe(true);
-        expect(Assert.projectId('')).toBe(true);
-        expect(Assert.projectId('invalid')).toBe(true);
-      });
-
-      it('should handle edge cases', () => {
-        expect(Assert.projectId('')).toBe(true);
-        expect(Assert.projectId('a')).toBe(true);
-        expect(Assert.projectId('very-long-project-id-that-exceeds-normal-length')).toBe(true);
-      });
+  describe('Assert.notEmpty', () => {
+    it('refuses empty values with a ClientError that names each one', () => {
+      const check = () => Assert.notEmpty({ project_id: '', environment_name: 'main', key: '' });
+      expect(check).toThrow(ClientError);
+      expect(check).toThrow('Parameter must not be empty: project_id, key.');
     });
 
-    describe('environmentName', () => {
-      it('should validate environment names', () => {
-        expect(Assert.environmentName('production')).toBe(true);
-        expect(Assert.environmentName('staging')).toBe(true);
-        expect(Assert.environmentName('main')).toBe(true);
-        expect(Assert.environmentName('dev')).toBe(true);
-      });
+    it('accepts values that are not empty', () => {
+      expect(() => Assert.notEmpty({ project_id: 'p', environment_name: 'main' })).not.toThrow();
+    });
+  });
 
-      it('should handle edge cases', () => {
-        expect(Assert.environmentName('')).toBe(true);
-        expect(Assert.environmentName('test-env')).toBe(true);
-        expect(Assert.environmentName('environment-with-very-long-name')).toBe(true);
-      });
+  describe('Assert.pathSegments', () => {
+    it.each(['.', '..'])('refuses %s with a ClientError that names the parameter', value => {
+      const check = () => Assert.pathSegments({ project_id: 'p', environment_name: value });
+      expect(check).toThrow(ClientError);
+      expect(check).toThrow('Parameter must not be "." or "..": environment_name.');
+    });
+
+    it('refuses an empty value', () => {
+      expect(() => Assert.pathSegments({ project_id: '' })).toThrow(
+        'Parameter must not be empty: project_id.'
+      );
+    });
+
+    it('accepts a value that contains dots', () => {
+      expect(() => Assert.pathSegments({ domain_name: 'www.example.com' })).not.toThrow();
     });
   });
 

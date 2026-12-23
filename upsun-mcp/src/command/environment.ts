@@ -8,7 +8,7 @@
  */
 
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { createLogger } from '../core/logger.js';
 import { BASIC_AUTH_NOTE, redactBasicAuth } from '../core/redact.js';
 import { deployedRoutes } from './route.js';
@@ -104,6 +104,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('activate-environment', async ({ project_id, environment_name }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(`Activate Environment ${environment_name} in Project ${project_id}`);
         const result = await adapter.client.environments.activate(project_id, environment_name);
 
@@ -134,6 +135,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-environment', async ({ project_id, environment_name }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(`Delete Environment ${environment_name} from Project ${project_id}`);
         const result = await adapter.client.environments.delete(project_id, environment_name);
 
@@ -163,6 +165,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('info-environment', async ({ project_id, environment_name }) => {
+      Assert.pathSegments({ project_id, environment_name });
       log.debug(`Get Info of Environment ${environment_name} in Project ${project_id}`);
       const result = await adapter.client.environments.info(project_id, environment_name);
 
@@ -189,6 +192,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('list-environment', async ({ project_id }) => {
+      Assert.pathSegments({ project_id });
       log.debug(`List Environments in Project ${project_id}`);
       const result = await adapter.client.environments.list(project_id);
 
@@ -218,6 +222,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('merge-environment', async ({ project_id, environment_name }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(`Merge Environment ${environment_name} in Project ${project_id}`);
         const result = await adapter.client.environments.merge(project_id, environment_name);
 
@@ -248,6 +253,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('pause-environment', async ({ project_id, environment_name }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(`Pause Environment ${environment_name} in Project ${project_id}`);
         const result = await adapter.client.environments.pause(project_id, environment_name);
 
@@ -278,6 +284,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('redeploy-environment', async ({ project_id, environment_name }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(`Redeploy Environment ${environment_name} in Project ${project_id}`);
         const result = await adapter.client.environments.redeploy(project_id, environment_name);
 
@@ -307,6 +314,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('resume-environment', async ({ project_id, environment_name }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(`Resume Environment ${environment_name} in Project ${project_id}`);
         const result = await adapter.client.environments.resume(project_id, environment_name);
 
@@ -334,6 +342,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-environment-urls', async ({ project_id, environment_name }) => {
+      Assert.pathSegments({ project_id, environment_name });
       log.debug(`Get URLs of Environment ${environment_name} in Project ${project_id}`);
       const routes = await deployedRoutes(adapter, project_id, environment_name);
       const urls = Object.fromEntries(
@@ -376,6 +385,7 @@ export function registerEnvironment(adapter: McpAdapter): void {
     ToolWrapper.trace(
       'get-environment-deployment',
       async ({ project_id, environment_name, full }) => {
+        Assert.pathSegments({ project_id, environment_name });
         log.debug(
           `Get current Deployment of Environment ${environment_name} in Project ${project_id}`
         );

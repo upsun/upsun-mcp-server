@@ -16,7 +16,7 @@ import {
 } from 'upsun-sdk-node';
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 import {
@@ -134,6 +134,10 @@ export function registerProfiling(adapter: McpAdapter): void {
       inputSchema: listProfilesSchema,
     },
     ToolWrapper.trace('list-environment-profiles', async (input: ListProfilesInput) => {
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`List profiles of Environment ${input.environment_name}`);
       const filters = Object.fromEntries(
         SELECT_FILTERS.map(name => [name, toFilterSelect(input[name], input[`${name}_mode`])])
@@ -178,6 +182,10 @@ export function registerProfiling(adapter: McpAdapter): void {
       }),
     },
     ToolWrapper.trace('get-environment-profile-recommendations', async input => {
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+      });
       log.debug(`Get profile recommendations of Environment ${input.environment_name}`);
       const response = await new BlackfireProfilingApi(
         adapter.client.apiConfig
@@ -215,6 +223,11 @@ export function registerProfiling(adapter: McpAdapter): void {
       }),
     },
     ToolWrapper.trace('get-environment-profile', async input => {
+      Assert.pathSegments({
+        project_id: input.project_id,
+        environment_name: input.environment_name,
+        uuid: input.uuid,
+      });
       log.debug(`Get profile ${input.uuid} (${input.view})`);
       const request = {
         projectId: input.project_id,

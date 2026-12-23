@@ -4,7 +4,7 @@ import { withSpanAsync, addSpanAttribute, addSpanEvent } from './telemetry.js';
 import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { requestContext } from './requestContext.js';
 import { createLogger } from './logger.js';
-import { reportError } from './errorReporting.js';
+import { ClientError, reportError } from './errorReporting.js';
 
 const log = createLogger('MCP:ToolWrapper');
 
@@ -50,14 +50,10 @@ export class Schema {
 
   /**
    * Creates a Zod string schema for project IDs.
-   * Project IDs must be exactly 13 characters long.
    * @returns A Zod string schema for validating project IDs
    */
   static projectId(): z.ZodString {
-    return z
-      .string()
-      .length(13, 'Project ID must be 13 characters long')
-      .describe('Find it in file .upsun/local/project.yaml if exist.');
+    return z.string().describe('Find it in file .upsun/local/project.yaml if exist.');
   }
 
   /**
@@ -70,11 +66,10 @@ export class Schema {
 
   /**
    * Creates a Zod string schema for organization IDs.
-   * Organization IDs must be exactly 25 characters long.
    * @returns A Zod string schema for validating organization IDs
    */
   static organizationId(): z.ZodString {
-    return z.string(); //.length(25, 'Organization ID must be 25 characters long');
+    return z.string();
   }
 
   /**
@@ -103,11 +98,10 @@ export class Schema {
 
   /**
    * Creates a Zod string schema for domain names.
-   * Domain names must be less than 255 characters.
    * @returns A Zod string schema for validating domain names
    */
   static domainName(): z.ZodString {
-    return z.string().max(255, 'Domain name must be less than 255 characters');
+    return z.string();
   }
 
   /**
@@ -235,29 +229,36 @@ function extractPageSize(url: URL): number | undefined {
   return pageSize;
 }
 
-/**
- * Assertion utilities for runtime validation of Upsun platform entities.
- * Provides simple boolean validation methods for various entity types.
- */
+/** Checks on tool input that the input schema does not make. */
 export class Assert {
   /**
-   * Validates a project ID.
-   * @param id - The project ID to validate
-   * @returns True if the project ID is valid, false otherwise
-   * @todo Implement actual validation logic
+   * Refuses an empty string in a parameter that needs a value. The input schemas accept it,
+   * because the OpenAPI spec defines no minimum length.
+   *
+   * @param values - The parameters to check, by name
+   * @throws ClientError that names each empty parameter
    */
-  static projectId(id: string): boolean {
-    return true;
+  static notEmpty(values: Record<string, unknown>): void {
+    const empty = Object.keys(values).filter(name => values[name] === '');
+    if (empty.length > 0) {
+      throw new ClientError(`Parameter must not be empty: ${empty.join(', ')}.`);
+    }
   }
 
   /**
-   * Validates an environment name.
-   * @param name - The environment name to validate
-   * @returns True if the environment name is valid, false otherwise
-   * @todo Implement actual validation logic
+   * Refuses an empty string, "." and ".." in a parameter that the request path holds. URL
+   * encoding keeps the dots, so the request would go to a parent path: a DELETE of the domain
+   * ".." becomes a DELETE of its project.
+   *
+   * @param values - The parameters to check, by name
+   * @throws ClientError that names each refused parameter
    */
-  static environmentName(name: string): boolean {
-    return true;
+  static pathSegments(values: Record<string, unknown>): void {
+    Assert.notEmpty(values);
+    const dots = Object.keys(values).filter(name => values[name] === '.' || values[name] === '..');
+    if (dots.length > 0) {
+      throw new ClientError(`Parameter must not be "." or "..": ${dots.join(', ')}.`);
+    }
   }
 }
 

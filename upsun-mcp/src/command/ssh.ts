@@ -7,7 +7,7 @@
  */
 
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { z } from 'zod';
 import { createLogger } from '../core/logger.js';
 
@@ -57,6 +57,8 @@ export function registerSshKey(adapter: McpAdapter): void {
       ToolWrapper.trace(
         'add-sshkey',
         async ({ user_id, ssh_key, label }) => {
+          Assert.pathSegments({ user_id });
+          Assert.notEmpty({ ssh_key });
           log.debug(`Add SSH Key for User: ${user_id}, Label: ${label}`);
           const result = await adapter.client.ssh.add(user_id, ssh_key, label);
 
@@ -90,6 +92,7 @@ export function registerSshKey(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-sshkey', async ({ user_id, key_id }) => {
+        Assert.pathSegments({ user_id, key_id });
         log.debug(`Delete SSH Key for User: ${user_id}, Key ID: ${key_id}`);
         await adapter.client.ssh.delete(user_id, key_id);
 
