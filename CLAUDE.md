@@ -21,6 +21,24 @@ links survive.
 A tool throws `ClientError` (`src/core/errorReporting.ts`) for an input error
 that the caller can fix. Sentry gets every other error.
 
+Output schemas run in shadow: no tool declares them to MCP yet. `TOOL_OUTPUTS`
+in `src/core/outputSchemas.ts` maps a read tool to the spec operation whose
+response it returns; `openApiZod.ts` builds the zod schema from
+`src/core/outputSpec.json`. `ToolWrapper` checks each output and never changes
+it. A violation (a result that a real `outputSchema` would reject) goes to
+Sentry as a warning, once an hour per path; a drift (a key unknown to the spec)
+goes to the logs and spans only. To add a tool:
+
+1. Add its operation to `outputSpec.json`:
+   `node scripts/extract-output-spec.mjs <spec.json> "GET /path"`. With no
+   operation, the script refreshes the file from a new spec.
+2. Add a `TOOL_OUTPUTS` row. Set `casing: 'camel'` when the result went through
+   an SDK `FromJSON` (most `get()`/`info()`/`list()` calls), `snake` for raw JSON
+   (`list-activity`, `*Raw()` calls). Use `pick` for a part of the response and
+   `ownKeys` for keys the tool adds.
+3. Run the e2e suite with `MCP_E2E_CHECK_OUTPUT_SCHEMAS=1`: only the real API
+   proves the schema. The integration mock sends too few fields.
+
 ## Gotchas
 
 - Write tools are off by default; only the `enable-write` header enables them.

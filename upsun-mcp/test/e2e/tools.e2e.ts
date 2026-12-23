@@ -12,5 +12,6 @@ const fixture = await resolveFixture(session, config);
 describe(`${config.mcpUrl} on project ${config.projectId}`, () => {
   describeReadTools(() => session, fixture, {
     skipObservability: config.skipObservability ? 'MCP_E2E_SKIP_OBSERVABILITY=1' : undefined,
+    checkOutputSchemas: config.checkOutputSchemas,
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Sends unexpected server errors to Sentry. Errors only: no traces, logs or profiles.
+ * Sends unexpected server errors, and output schema warnings, to Sentry. No traces, logs or profiles.
  */
 
 import * as Sentry from '@sentry/node';
@@ -169,6 +169,17 @@ export function initSentry(): void {
 /** Sends an error to Sentry. The tags name the tool or the component, never its arguments. */
 export function reportError(error: unknown, tags: Record<string, string>): void {
   Sentry.captureException(error, { tags });
+}
+
+/**
+ * Sends a warning message to Sentry, grouped by the fingerprint. The message, tags and extra data
+ * must hold no customer data.
+ */
+export function reportWarning(
+  message: string,
+  context: { fingerprint: string[]; tags: Record<string, string>; extra?: Record<string, unknown> }
+): void {
+  Sentry.captureMessage(message, { level: 'warning', ...context });
 }
 
 /** Sends the queued events. Resolves at once when Sentry is off. */

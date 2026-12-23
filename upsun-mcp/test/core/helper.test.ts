@@ -587,6 +587,14 @@ describe('Helper Module', () => {
 
         expect(result.content[0]).toMatchObject({ type: 'text', text: 'Hello, World!' });
       });
+
+      // The output check runs in shadow: a mismatch never changes what the client gets.
+      it('returns the handler result as is when the output does not match the tool schema', async () => {
+        const original = Response.json([{ size_used: 'not a number' }]);
+        const handler = ToolWrapper.trace('list-backup', async () => original);
+
+        expect(await handler({})).toBe(original);
+      });
     });
 
     describe('traceWithMetrics', () => {
@@ -631,6 +639,13 @@ describe('Helper Module', () => {
         );
 
         await expect(handler({})).rejects.toThrow('Handler error');
+      });
+
+      it('returns the handler result as is when the output does not match the tool schema', async () => {
+        const original = Response.json([{ size_used: 'not a number' }]);
+        const handler = ToolWrapper.traceWithMetrics('list-backup', async () => original);
+
+        expect(await handler({})).toBe(original);
       });
     });
 

@@ -5,6 +5,7 @@ import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { requestContext } from './requestContext.js';
 import { createLogger } from './logger.js';
 import { reportError } from './errorReporting.js';
+import { outputShadow } from './outputShadow.js';
 
 const log = createLogger('MCP:ToolWrapper');
 
@@ -446,6 +447,7 @@ export class ToolWrapper {
         try {
           // Execute the actual tool handler
           const result = await handler(params, ctx);
+          outputShadow.validate(toolName, params, result);
 
           // Log completion event
           addSpanEvent('tool.execution.complete', {
@@ -523,6 +525,7 @@ export class ToolWrapper {
 
         try {
           const result = await handler(params);
+          outputShadow.validate(toolName, params, result);
 
           // Extract and record metrics from result
           if (extractMetrics) {

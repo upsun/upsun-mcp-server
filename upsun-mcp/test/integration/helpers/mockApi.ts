@@ -743,6 +743,9 @@ function backup(): object {
     automated: false,
     size_of_volumes: 1024,
     size_used: 512,
+    size_object_storage: null,
+    deployment: null,
+    attributes: {},
     created_at: API_TIME,
     updated_at: API_TIME,
   };

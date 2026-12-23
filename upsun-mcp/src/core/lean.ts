@@ -21,7 +21,7 @@
  */
 
 /** HAL keys removed from every resource object. */
-const HAL_KEYS = new Set(['_links', '_embedded']);
+export const HAL_KEYS: ReadonlySet<string> = new Set(['_links', '_embedded']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

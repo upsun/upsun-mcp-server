@@ -1,4 +1,5 @@
 import type { McpSession } from './mcp.js';
+import { checkOutput, outputSchemaFor } from '../../src/core/outputSchemas.js';
 
 /** IDs that feed the read tools: seed data of the mock, or values read from a fixture project. */
 export interface Fixture {
@@ -425,6 +426,11 @@ const CASES: ToolCase[] = [
 export interface ReadToolOptions {
   /** When set, the Observability cases are skipped with this reason. */
   skipObservability?: string;
+  /**
+   * Fail a case whose output violates the tool's output schema. Only the real API can prove
+   * conformance: the mock sends the fields that the tools read, not every field of the spec.
+   */
+  checkOutputSchemas?: boolean;
 }
 
 /**
@@ -485,8 +491,16 @@ export function describeReadTools(
         continue;
       }
       it(name, async () => {
-        const text = await session().callText(c.tool, c.args(fixture));
+        const args = c.args(fixture);
+        const text = await session().callText(c.tool, args);
         c.check?.(text, fixture);
+        // The server checks this schema in shadow only: here a violation fails the case.
+        if (options.checkOutputSchemas && args.full !== true && outputSchemaFor(c.tool, args)) {
+          const violations = checkOutput(c.tool, JSON.parse(text), args).filter(
+            finding => finding.kind === 'violation'
+          );
+          expect(violations).toEqual([]);
+        }
       });
     }
 

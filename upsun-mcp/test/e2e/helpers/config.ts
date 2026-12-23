@@ -23,6 +23,8 @@ export interface E2eConfig {
   environmentName: string;
   /** Skips the log, Observability and profiling tools: their endpoints fail on staging. */
   skipObservability: boolean;
+  /** Fails a case whose output violates the tool's output schema. */
+  checkOutputSchemas: boolean;
   /** Runs the create-project test, which creates and deletes a real project. */
   createProject: boolean;
 }
@@ -84,6 +86,7 @@ export function loadConfig(): E2eConfig {
     ),
     environmentName: process.env.MCP_E2E_ENVIRONMENT || 'main',
     skipObservability: flag('MCP_E2E_SKIP_OBSERVABILITY'),
+    checkOutputSchemas: flag('MCP_E2E_CHECK_OUTPUT_SCHEMAS'),
     createProject,
   };
 }
