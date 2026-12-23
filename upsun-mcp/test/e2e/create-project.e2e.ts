@@ -32,11 +32,13 @@ suite(`create-project on ${config.mcpUrl}${skipped}`, () => {
 
   beforeAll(async () => {
     let token = cliAccessToken(config.cli);
-    requireStagingToken(token);
     session = await McpSession.open(
       config.mcpUrl,
       {
-        token: async () => token,
+        token: async () => {
+          requireStagingToken(token);
+          return token;
+        },
         onUnauthorized: async () => {
           token = await renewCliAccessToken(config.cli, token);
           renewals++;
