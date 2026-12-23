@@ -190,7 +190,7 @@ export class MockApi {
       [
         'POST',
         /^\/organizations\/([^/]+)\/subscriptions$/,
-        m => m[1] === SEED.organizationId && new Reply(201, subscription('provisioning')),
+        m => m[1] === SEED.organizationId && new Reply(201, subscription('requested')),
       ],
       [
         'GET',
@@ -354,6 +354,7 @@ export class MockApi {
 
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (path !== '/.well-known/jwks.json' && (!bearer || this.revokedTokens.has(bearer))) {
+      res.setHeader('www-authenticate', 'Bearer error="invalid_token"');
       return send(res, 401, { error: 'invalid_token' });
     }
 
@@ -490,7 +491,7 @@ function orgProject(): object {
   return {
     id: SEED.projectId,
     organization_id: SEED.organizationId,
-    subscription_id: '1234567',
+    subscription_id: SEED.subscriptionId,
     vendor: 'upsun',
     region: 'eu-5.platform.sh',
     title: 'Mock project',
@@ -509,6 +510,7 @@ function subscription(status: string): object {
     owner: SEED.userId,
     vendor: 'upsun',
     plan: 'upsun/flexible',
+    // The API can set the project ID after the creation.
     project_id: status === 'active' ? SEED.projectId : null,
     project_title: 'New project',
     project_region: 'eu-5.platform.sh',

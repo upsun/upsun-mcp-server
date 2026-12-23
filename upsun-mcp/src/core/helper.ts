@@ -69,14 +69,6 @@ export class Schema {
   }
 
   /**
-   * Creates a Zod string schema for application names.
-   * @returns A Zod string schema for validating application names
-   */
-  static applicationName(): z.ZodString {
-    return z.string();
-  }
-
-  /**
    * Creates a Zod string schema for organization IDs.
    * Organization IDs must be exactly 25 characters long.
    * @returns A Zod string schema for validating organization IDs
@@ -309,14 +301,31 @@ export class Response {
   }
 }
 
+// The Upsun SDK appends the response body to the message: `HTTP 504 Gateway Timeout – <body>`.
+const HTML_BODY_PATTERN =
+  /^(HTTP \d{3} [^–\n]*?) – \s*(?:<\?xml\b[^>]*\?>\s*)?<(?:!doctype html|html)\b[\s\S]*$/i;
+
+/** Removes the HTML error page of a proxy from the message of an API error. */
+function withoutHtmlPage(error: unknown): unknown {
+  if (!(error instanceof ResponseError) || !HTML_BODY_PATTERN.test(error.message)) {
+    return error;
+  }
+  return new ResponseError(error.response, error.message.replace(HTML_BODY_PATTERN, '$1'));
+}
+
 /**
- * If the error is a ResponseError with status 401 and a request context is
- * active, store the upstream 401 (body + headers) for the HTTP layer to send
- * instead of the MCP result, and return a dummy CallToolResult. Otherwise
- * return null so the caller can throw normally.
+ * If the error is a ResponseError with status 401 that refuses the access token
+ * and a request context is active, store the upstream 401 (body + headers) for
+ * the HTTP layer to send instead of the MCP result, and return a dummy
+ * CallToolResult. Otherwise return null so the caller can throw normally.
  */
 export async function forwardUpstream401<TResult>(error: unknown): Promise<TResult | null> {
   if (!(error instanceof ResponseError) || error.response?.status !== 401) {
+    return null;
+  }
+
+  // Some API backends answer 401 to a valid token, with no challenge. A new token does not help.
+  if (!error.response.headers.has('www-authenticate')) {
     return null;
   }
 
@@ -456,7 +465,7 @@ export class ToolWrapper {
             tool: toolName,
             error: (error as Error).message,
           });
-          throw error;
+          throw withoutHtmlPage(error);
         }
       });
     };
@@ -539,7 +548,7 @@ export class ToolWrapper {
             tool: toolName,
             error: (error as Error).message,
           });
-          throw error;
+          throw withoutHtmlPage(error);
         }
       });
     };

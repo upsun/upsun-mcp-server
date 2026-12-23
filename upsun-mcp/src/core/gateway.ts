@@ -1,5 +1,7 @@
+import { STATUS_CODES } from 'node:http';
 import * as core from 'express-serve-static-core';
 import express from 'express';
+import { ProtocolErrorCode } from '@modelcontextprotocol/server';
 
 import { McpAdapter } from './adapter.js';
 import {
@@ -14,13 +16,45 @@ import { oauth2Config } from './config.js';
 import { createLogger, flushLogs } from './logger.js';
 import { HttpTransport } from './transport/http.js';
 import { addSpanEvent } from './telemetry.js';
-import { flushSentry } from './errorReporting.js';
+import { flushSentry, httpStatus, reportError } from './errorReporting.js';
 
 /** HTTP path for MCP streamable transport endpoint */
 const HTTP_MCP_PATH = '/mcp';
 
 // Create specialized loggers but use 'log' as variable name for consistency
 const coreLog = createLogger('Core');
+
+/**
+ * Answers an error of the HTTP layer as JSON-RPC. Express's own handler sends an HTML page with the stack trace.
+ * Express finds an error handler by its four parameters.
+ */
+function handleHttpError(
+  error: unknown,
+  _req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  reportError(error, { component: 'http' });
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  const status = httpStatus(error) ?? 500;
+  const { type } = (error ?? {}) as { type?: unknown };
+  if (status < 500) {
+    // Do not log the message or the error: they can hold the request body, with secrets.
+    coreLog.warn(`HTTP ${status}: ${type ?? 'client error'}`);
+  } else {
+    coreLog.error(`HTTP ${status}:`, error);
+  }
+  const message =
+    status < 500 && error instanceof Error && error.message
+      ? error.message
+      : (STATUS_CODES[status] ?? 'Unknown error');
+  // body-parser sets this type when the body is not valid JSON.
+  const code = type === 'entity.parse.failed' ? ProtocolErrorCode.ParseError : -32000;
+  res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
+}
 
 /**
  * HTTP gateway server for MCP communication.
@@ -74,6 +108,7 @@ export class GatewayServer<A extends McpAdapter> {
     this.app.get('/health', (_req, res) => {
       res.status(200).json({ status: 'healthy' });
     });
+    this.app.use(handleHttpError);
     coreLog.info('Gateway server instance initialized!');
   }
 

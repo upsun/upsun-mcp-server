@@ -1,4 +1,4 @@
-import { DERIVED_BAD_TOKENS, postInitialize } from '../shared/mcp.js';
+import { DERIVED_BAD_TOKENS, postInitialize, REFUSED_BODIES } from '../shared/mcp.js';
 import { loadConfig } from './helpers/config.js';
 import { cliAccessToken } from './helpers/token.js';
 
@@ -43,6 +43,23 @@ describe(`HTTP surface of ${config.serverUrl}`, () => {
       expect(response.headers.get('www-authenticate')).toContain(
         `resource_metadata="${config.serverUrl}/.well-known/oauth-protected-resource"`
       );
+    }
+  );
+
+  it.each(REFUSED_BODIES)(
+    'answers %s with a JSON-RPC error',
+    async (_, body, contentType, status, code) => {
+      const response = await fetch(config.mcpUrl, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': contentType },
+        body,
+      });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual({
+        jsonrpc: '2.0',
+        error: { code, message: expect.any(String) },
+        id: null,
+      });
     }
   );
 });

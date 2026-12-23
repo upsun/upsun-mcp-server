@@ -944,6 +944,16 @@ MCP_E2E_PROJECT=<project-id> npm run test:e2e
 MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 ```
 
+The suite calls no write tool, except in the `create-project` test, which is off by default. This test creates a real
+project in the organization and region of the fixture, waits until it is active (1 to 2 minutes), checks that there is
+only one, and deletes it. It runs on staging only:
+
+```bash
+MCP_E2E_CREATE_PROJECT=1 MCP_E2E_PROJECT=<project-id> npm run test:e2e -- create-project
+```
+
+If the test stops before the end, delete the project named `mcp-e2e-create-<timestamp>`.
+
 | Variable | Default | Use |
 | --- | --- | --- |
 | `MCP_E2E_PROJECT` | required | Fixture project ID |
@@ -953,6 +963,7 @@ MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 | `MCP_E2E_AUTH_URL` | from the target | Expected authorization server |
 | `MCP_E2E_CLI` | from the target | CLI that prints the token and that `test:e2e:setup` uses. The setup stops when this CLI is not on the target. |
 | `MCP_E2E_SKIP_OBSERVABILITY` | unset | `1` skips the log, Observability and profiling tools. Set it on staging, where the Observability and profiling endpoints fail. |
+| `MCP_E2E_CREATE_PROJECT` | unset | `1` runs the `create-project` test, which creates and deletes a real project. Staging only. |
 
 The end-to-end and integration suites run the same read-tool cases: to cover a new read tool or a fixed bug, add a
 row to `CASES` in `test/shared/readTools.ts`. Both suites fail while a tool of `tools/list` has no row. The mock

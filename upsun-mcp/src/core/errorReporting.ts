@@ -41,14 +41,16 @@ const DATA_COLLECTION = {
   frameContextLines: 5,
 } satisfies ExhaustiveDataCollection;
 
-/** The status of an HTTP error, as Express middleware (`http-errors`) sets it. */
-function httpStatus(error: unknown): number | undefined {
+/** The status of an HTTP error, as Express middleware (`http-errors`) sets it, or undefined when it is not 4xx or 5xx. */
+export function httpStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null) {
     return undefined;
   }
   const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
-  const value = status ?? statusCode;
-  return typeof value === 'number' ? value : undefined;
+  return [status, statusCode].find(
+    (value): value is number =>
+      typeof value === 'number' && Number.isInteger(value) && value >= 400 && value <= 599
+  );
 }
 
 /** True when the client closed the connection before Node read the whole request. */
