@@ -18,7 +18,7 @@ import { ResponseError } from 'upsun-sdk-node/dist/core/runtime.js';
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { blackfireConfig } from '../core/config.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { ClientError } from '../core/errorReporting.js';
 import { createLogger } from '../core/logger.js';
 import { pinnedLookup, resolveTarget } from '../core/targetAddress.js';
@@ -576,6 +576,12 @@ async function profileRequest(
   input: ProfileInput,
   signal?: AbortSignal
 ): Promise<ReturnType<typeof Response.json>> {
+  Assert.notEmpty({
+    project_id: input.project_id,
+    environment_name: input.environment_name,
+    url: input.url,
+    method: input.method,
+  });
   const limit: CallLimit = { deadline: timing.now() + timing.callTimeoutMs, signal };
   const method = input.method.toUpperCase();
   if (!allowedMethods.includes(method)) {

@@ -1,4 +1,5 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
+import { z } from 'zod';
 import { McpAdapter } from '../../src/core/adapter.js';
 import { registerProject } from '../../src/command/project.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
@@ -48,6 +49,7 @@ const mockCreateResult = { id: 'sub-123', projectId: 'abcdefghijklm', status: 'r
 const mockDeleteResult = { success: true, message: 'Project deleted successfully' };
 
 let toolCallbacks: Record<string, any> = {};
+let toolConfigs: Record<string, any> = {};
 
 describe('Project Command Module', () => {
   const originalEnv = process.env;
@@ -56,9 +58,11 @@ describe('Project Command Module', () => {
     setupTestEnvironment(jest, originalEnv);
     jest.clearAllMocks();
     toolCallbacks = {};
+    toolConfigs = {};
     // Setup mock server.registerTool to capture callbacks (3 params: name, config, callback)
     (mockAdapter.server.registerTool as any) = jest.fn(
-      (name: string, _config: any, callback: any) => {
+      (name: string, config: any, callback: any) => {
+        toolConfigs[name] = config;
         toolCallbacks[name] = callback;
         return mockAdapter.server;
       }
@@ -82,6 +86,17 @@ describe('Project Command Module', () => {
     expect(toolCallbacks['info-project']).toBeDefined();
     expect(toolCallbacks['list-project']).toBeDefined();
   });
+
+  // The OpenAPI spec defines no length for a project ID.
+  it.each(['abc', 'abcdefghijklmnopqrstuvwxyz'])(
+    'info-project accepts the project ID %s',
+    async id => {
+      registerProject(mockAdapter);
+      const input = z.object(toolConfigs['info-project'].inputSchema).parse({ project_id: id });
+      await toolCallbacks['info-project'](input);
+      expect(mockClient.projects.info).toHaveBeenCalledWith(id);
+    }
+  );
 
   describe('create-project', () => {
     beforeEach(() => {

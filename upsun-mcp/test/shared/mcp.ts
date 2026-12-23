@@ -3,6 +3,7 @@ import {
   StreamableHTTPClientTransport,
   type AuthProvider,
   type CallToolResult,
+  type Tool,
 } from '@modelcontextprotocol/client';
 
 /** An MCP client session over Streamable HTTP, with a bearer token, a token provider or other auth headers. */
@@ -38,15 +39,19 @@ export class McpSession {
     await this.client.close();
   }
 
-  async toolNames(): Promise<string[]> {
-    const names: string[] = [];
+  async tools(): Promise<Tool[]> {
+    const tools: Tool[] = [];
     let cursor: string | undefined;
     do {
       const page = await this.client.listTools(cursor ? { cursor } : undefined);
-      names.push(...page.tools.map(tool => tool.name));
+      tools.push(...page.tools);
       cursor = page.nextCursor;
     } while (cursor);
-    return names;
+    return tools;
+  }
+
+  async toolNames(): Promise<string[]> {
+    return (await this.tools()).map(tool => tool.name);
   }
 
   async rawCall(

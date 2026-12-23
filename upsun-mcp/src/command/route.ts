@@ -5,7 +5,7 @@
  */
 
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { ClientError } from '../core/errorReporting.js';
 import { z } from 'zod';
 import { Deployment } from 'upsun-sdk-node';
@@ -69,6 +69,7 @@ export function registerRoute(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-route', async ({ project_id, environment_name, route_id }) => {
+      Assert.notEmpty({ project_id, environment_name });
       log.debug(
         `Get Route: ${route_id || 'primary'} in Environment: ${environment_name} of Project: ${project_id}`
       );
@@ -115,6 +116,7 @@ export function registerRoute(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('list-route', async ({ project_id, environment_name }) => {
+      Assert.notEmpty({ project_id, environment_name });
       log.debug(`List Routes in Environment: ${environment_name} of Project: ${project_id}`);
       const routes = await deployedRoutes(adapter, project_id, environment_name);
 

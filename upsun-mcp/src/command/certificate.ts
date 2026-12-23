@@ -7,7 +7,7 @@
  */
 
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { z } from 'zod';
 import { createLogger } from '../core/logger.js';
 
@@ -64,6 +64,7 @@ export function registerCertificate(adapter: McpAdapter): void {
       ToolWrapper.trace(
         'add-certificate',
         async ({ project_id, certificate, key, chain }) => {
+          Assert.notEmpty({ project_id, certificate, key });
           log.debug(`Add Certificate in Project ${project_id}`);
           const result = await adapter.client.certificates.add(project_id, certificate, key, {
             chain,
@@ -97,6 +98,7 @@ export function registerCertificate(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-certificate', async ({ project_id, certificate_id }) => {
+        Assert.notEmpty({ project_id, certificate_id });
         log.debug(`Delete Certificate ${certificate_id} in Project ${project_id}`);
         const result = await adapter.client.certificates.delete(project_id, certificate_id);
         return Response.json(result);
@@ -125,6 +127,7 @@ export function registerCertificate(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-certificate', async ({ project_id, certificate_id }) => {
+      Assert.notEmpty({ project_id, certificate_id });
       log.debug(`Get Certificate ${certificate_id} in Project ${project_id}`);
       const result = await adapter.client.certificates.get(project_id, certificate_id);
       return Response.json(result);
@@ -150,6 +153,7 @@ export function registerCertificate(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('list-certificate', async ({ project_id }) => {
+      Assert.notEmpty({ project_id });
       log.debug(`List Certificates in Project ${project_id}`);
       const result = await adapter.client.certificates.list(project_id);
       return Response.json(result);

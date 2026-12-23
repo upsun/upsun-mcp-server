@@ -15,7 +15,7 @@ import {
 } from 'upsun-sdk-node';
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { ClientError } from '../core/errorReporting.js';
 import { createLogger } from '../core/logger.js';
 import { requiredTimeRange } from '../core/observabilityArgs.js';
@@ -97,6 +97,7 @@ const LIST_FILTERS = [
 ] as const;
 
 function toSdkRequest(input: LogFilterInput): LogsOverviewRequest {
+  Assert.notEmpty({ project_id: input.project_id, environment_name: input.environment_name });
   // The API excludes the listed values when the mode is absent, which is the opposite of what a caller usually means.
   for (const name of LIST_FILTERS) {
     if (input[name] !== undefined && input[`${name}_mode`] === undefined) {

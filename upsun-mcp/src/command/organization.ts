@@ -7,7 +7,7 @@
  */
 
 import { McpAdapter } from '../core/adapter.js';
-import { Response, Schema, ToolWrapper, toSdkPagination } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper, toSdkPagination } from '../core/helper.js';
 import { ClientError } from '../core/errorReporting.js';
 import { createLogger } from '../core/logger.js';
 
@@ -52,6 +52,7 @@ export function registerOrganization(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('create-organization', async ({ organization_name }) => {
+        Assert.notEmpty({ organization_name });
         log.debug(`Create Organization: ${organization_name}`);
         const result = await adapter.client.organizations.create(organization_name);
 
@@ -81,6 +82,7 @@ export function registerOrganization(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('delete-organization', async ({ organization_id }) => {
+        Assert.notEmpty({ organization_id });
         log.debug(`Delete Organization: ${organization_id}`);
         // The API answers 204 with no body.
         await adapter.client.organizations.delete(organization_id);
@@ -109,6 +111,7 @@ export function registerOrganization(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('info-organization', async ({ organization_id }) => {
+      Assert.notEmpty({ organization_id });
       log.debug(`Get Information of Organization: ${organization_id}`);
       const result = await adapter.client.organizations.info(organization_id);
 

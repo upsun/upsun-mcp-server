@@ -14,7 +14,7 @@ import { createLogger } from '../core/logger.js';
 
 // Create logger for activity operations
 const log = createLogger('MCP:Tool:activity-commands');
-import { Response, Schema, ToolWrapper } from '../core/helper.js';
+import { Assert, Response, Schema, ToolWrapper } from '../core/helper.js';
 import { lean } from '../core/lean.js';
 
 // The log endpoint streams until the activity ends, so a running activity would block the tool.
@@ -276,6 +276,7 @@ export function registerActivity(adapter: McpAdapter): void {
         },
       },
       ToolWrapper.trace('cancel-activity', async ({ project_id, activity_id }) => {
+        Assert.notEmpty({ project_id, activity_id });
         log.debug(`Cancel Activity ${activity_id} in Project ${project_id}`);
         const result = await adapter.client.activities.cancel(project_id, activity_id);
         return Response.json(result);
@@ -304,6 +305,7 @@ export function registerActivity(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-activity', async ({ project_id, activity_id }) => {
+      Assert.notEmpty({ project_id, activity_id });
       log.debug(`Get Activity ${activity_id} in Project ${project_id}`);
       const result = await adapter.client.activities.get(project_id, activity_id);
       return Response.json(result);
@@ -359,6 +361,7 @@ export function registerActivity(adapter: McpAdapter): void {
     ToolWrapper.trace(
       'list-activity',
       async ({ project_id, environment_name, type, count, starts_at, full }) => {
+        Assert.notEmpty({ project_id });
         log.debug(`List Activities in Project ${project_id}`);
         const result = await new ActivityListApi(adapter.client.apiConfig).list(project_id, {
           environmentName: environment_name,
@@ -394,6 +397,7 @@ export function registerActivity(adapter: McpAdapter): void {
       },
     },
     ToolWrapper.trace('get-activity-log', async ({ project_id, activity_id }) => {
+      Assert.notEmpty({ project_id, activity_id });
       log.debug(`Get Logs for Activity ${activity_id} in Project ${project_id}`);
       const result = await readActivityLog(adapter.client.apiConfig, project_id, activity_id);
       return Response.text(result);

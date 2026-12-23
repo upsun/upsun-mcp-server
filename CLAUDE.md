@@ -18,6 +18,10 @@ to the schema and return `Response.json(full ? result : lean(result))`. For an
 enveloped list, pass `lean(result, { itemsKey: 'items' })` so the pagination
 links survive.
 
+Do not add a constraint to an ID or name schema that the OpenAPI spec does not
+define. These schemas accept an empty string, so a tool first calls
+`Assert.notEmpty` (`helper.ts`) with its required string parameters.
+
 A tool throws `ClientError` (`src/core/errorReporting.ts`) for an input error
 that the caller can fix. Sentry gets every other error.
 
