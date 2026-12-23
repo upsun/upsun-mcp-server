@@ -381,6 +381,7 @@ export function registerObservability(adapter: McpAdapter): void {
       Assert.pathSegments({
         project_id: input.project_id,
         environment_name: input.environment_name,
+        service: input.service,
       });
       log.debug(`Get resources (${input.view}) of Environment ${input.environment_name}`);
       const request = {

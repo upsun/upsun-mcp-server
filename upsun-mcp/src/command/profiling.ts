@@ -226,6 +226,7 @@ export function registerProfiling(adapter: McpAdapter): void {
       Assert.pathSegments({
         project_id: input.project_id,
         environment_name: input.environment_name,
+        uuid: input.uuid,
       });
       log.debug(`Get profile ${input.uuid} (${input.view})`);
       const request = {

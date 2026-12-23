@@ -218,7 +218,11 @@ export function summarizeFlamebearer(
  */
 export function registerContinuousProfiling(adapter: McpAdapter): void {
   const appRequest = (input: Record<string, unknown>): GetApplicationTimelineRequest => {
-    Assert.pathSegments({ project_id: input.project_id, environment_name: input.environment_name });
+    Assert.pathSegments({
+      project_id: input.project_id,
+      environment_name: input.environment_name,
+      app: input.app,
+    });
     return {
       projectId: input.project_id,
       envId: input.environment_name,
@@ -331,6 +335,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       Assert.pathSegments({
         project_id: input.project_id,
         environment_name: input.environment_name,
+        app: input.app,
       });
       log.debug(`Merge continuous profiling data of app ${input.app}`);
       const { project_id, environment_name, app, limit, ...rest } = input;

@@ -361,7 +361,8 @@ export function registerActivity(adapter: McpAdapter): void {
     ToolWrapper.trace(
       'list-activity',
       async ({ project_id, environment_name, type, count, starts_at, full }) => {
-        Assert.pathSegments({ project_id });
+        // An empty environment_name means no environment.
+        Assert.pathSegments({ project_id, environment_name: environment_name || undefined });
         log.debug(`List Activities in Project ${project_id}`);
         const result = await new ActivityListApi(adapter.client.apiConfig).list(project_id, {
           environmentName: environment_name,

@@ -44,6 +44,9 @@ const IN_PATH = [
   'organization_id',
   'user_id',
   'key_id',
+  'uuid',
+  'app',
+  'service',
 ];
 
 interface Property {
@@ -95,9 +98,11 @@ describe('a parameter value that no request can use', () => {
         }
         // add-domain sends the domain name in the body.
         const inPath = IN_PATH.includes(name) && !(tool === 'add-domain' && name === 'domain_name');
-        if (inPath && required.includes(name)) {
-          await check(tool, args, name, '.');
-          await check(tool, args, name, '..');
+        if (inPath) {
+          // get-environment-resources takes a service only with this view.
+          const pathArgs = name === 'service' ? { ...args, view: 'service' } : args;
+          await check(tool, pathArgs, name, '.');
+          await check(tool, pathArgs, name, '..');
         }
       }
     }
