@@ -120,8 +120,8 @@ export function registerEnvironment(adapter: McpAdapter): void {
    * Tool: deactivate-environment
    * Destroys all the services and data of an environment. Only its Git branch stays.
    *
-   * @warning This operation is irreversible. The default environment is refused: it has
-   * no parent, so a reactivation could not restore any data.
+   * @warning This operation is irreversible. Only the default environment is refused: any
+   * other environment must be deactivated before its deletion, even one with no parent.
    *
    * @param project_id - The project ID containing the environment
    * @param environment_name - The name of the environment to deactivate
