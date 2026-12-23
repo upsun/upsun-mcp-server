@@ -49,10 +49,10 @@ const mockEnvironment = {
   type: 'production',
   status: 'active',
   parent: null,
-  machine_name: 'main-abc123',
-  project_id: 'test-project-13',
-  created_at: '2025-05-28T00:00:00Z',
-  updated_at: '2025-05-28T12:00:00Z',
+  machineName: 'main-abc123',
+  project: 'test-project-13',
+  createdAt: new Date('2025-05-28T00:00:00Z'),
+  updatedAt: new Date('2025-05-28T12:00:00Z'),
 };
 
 const mockEnvironmentList = [
@@ -63,10 +63,10 @@ const mockEnvironmentList = [
     type: 'development',
     status: 'active',
     parent: 'main',
-    machine_name: 'staging-def456',
-    project_id: 'test-project-13',
-    created_at: '2025-05-27T00:00:00Z',
-    updated_at: '2025-05-28T10:00:00Z',
+    machineName: 'staging-def456',
+    project: 'test-project-13',
+    createdAt: new Date('2025-05-27T00:00:00Z'),
+    updatedAt: new Date('2025-05-28T10:00:00Z'),
   },
 ];
 
@@ -356,7 +356,7 @@ describe('Environment Command Module', () => {
       registerEnvironment(mockAdapter);
     });
 
-    it('should return the full raw list with full:true', async () => {
+    it('should return all the fields with full:true', async () => {
       const callback = toolCallbacks['list-environment'];
       const params = {
         project_id: 'test-project-13',
@@ -380,7 +380,7 @@ describe('Environment Command Module', () => {
       'should redact the basic auth passwords of each environment (full: %s)',
       async full => {
         mockClient.environments.list.mockResolvedValue([
-          { ...mockEnvironment, http_access: { basic_auth: { alice: 'alice-clear-pw' } } },
+          { ...mockEnvironment, httpAccess: { basicAuth: { alice: 'alice-clear-pw' } } },
         ]);
 
         const result = await toolCallbacks['list-environment']({
@@ -389,7 +389,7 @@ describe('Environment Command Module', () => {
         });
 
         expect(result.content[0].text).not.toContain('alice-clear-pw');
-        expect(JSON.parse(result.content[0].text)[0].http_access.basic_auth).toEqual({
+        expect(JSON.parse(result.content[0].text)[0].httpAccess.basicAuth).toEqual({
           alice: REDACTED,
         });
       }

@@ -60,6 +60,39 @@ describe('bearer token verification (AI-231)', () => {
   });
 });
 
+describe('field names of a list', () => {
+  const project = { project_id: SEED.projectId };
+  const environment = { ...project, environment_name: SEED.environmentName };
+
+  // The SDK converts a list and a single object with different parsers.
+  it.each([
+    ['list-environment', project, 'info-environment', environment],
+    ['list-domain', project, 'get-domain', { ...project, domain_name: SEED.domainName }],
+    ['list-backup', environment, 'get-backup', { ...environment, backup_id: SEED.backupId }],
+    [
+      'list-certificate',
+      project,
+      'get-certificate',
+      { ...project, certificate_id: SEED.certificateId },
+    ],
+  ])('%s returns the same object as the read of one item', async (list, listArgs, get, getArgs) => {
+    const items = await h.session.callJson(list, listArgs);
+    expect(items).toEqual([await h.session.callJson(get, getArgs)]);
+    expect(items[0]).toHaveProperty('createdAt', '2026-11-01T10:00:00.000Z');
+  });
+
+  it('list-activity keeps the exact created_at, which starts_at takes, and drops _links', async () => {
+    const [activity] = await h.session.callJson('list-activity', project);
+    expect(activity).toHaveProperty('created_at', '2026-11-01T10:00:00.000000+00:00');
+    expect(activity).not.toHaveProperty('_links');
+  });
+
+  it('list-activity returns _links with full', async () => {
+    const [activity] = await h.session.callJson('list-activity', { ...project, full: true });
+    expect(activity).toHaveProperty('_links.self.href');
+  });
+});
+
 it('list-activity sends the environment, type, count and starts_at to the API', async () => {
   await h.session.callText('list-activity', {
     project_id: SEED.projectId,

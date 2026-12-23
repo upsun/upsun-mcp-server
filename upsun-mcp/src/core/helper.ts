@@ -121,7 +121,7 @@ export class Schema {
   /**
    * Creates a Zod boolean schema for the lean-output opt-out flag. Read tools
    * return a projected, token-lean payload by default; passing `full: true`
-   * returns the raw API response (full HAL, all fields).
+   * returns all the fields of the SDK or API result.
    *
    * @returns An optional Zod boolean schema for the `full` flag.
    */
@@ -130,7 +130,7 @@ export class Schema {
       .boolean()
       .optional()
       .describe(
-        'Return the full raw API response instead of the lean projected output. Defaults to false (lean).'
+        'Return all the available fields instead of the lean output. Defaults to false (lean).'
       );
   }
 
