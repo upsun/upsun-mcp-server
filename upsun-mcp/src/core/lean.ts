@@ -16,8 +16,8 @@
  * next/previous page cursor in the response *envelope* (the wrapper around the
  * items array), and the tools instruct the agent to follow `links.next.href`.
  * So the HAL keys are stripped only from resource objects — list items and
- * single `info`/`get` results — never from the list envelope. Callers opt back
- * into the raw payload with `full: true`.
+ * single `info`/`get` results — never from the list envelope. With
+ * `full: true`, a tool skips this step and returns the SDK or API result as is.
  */
 
 /** HAL keys removed from every resource object. */
