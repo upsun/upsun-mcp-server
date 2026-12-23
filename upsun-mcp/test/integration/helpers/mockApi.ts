@@ -622,7 +622,14 @@ function deployment(mockUrl: string): object {
     http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     variables: [],
     access: [],
-    tasks: {},
+    tasks: {
+      migrate: {
+        name: 'migrate',
+        type: 'nodejs:22',
+        variables: { env: { MOCK_TASK_VARIABLE: 'mock-task-value' } },
+        access: { ssh: 'contributor' },
+      },
+    },
     container_profiles: {},
     project_info: { name: SEED.projectId, settings: {} },
     environment_info: { name: SEED.environmentName, is_main: true, is_production: true },

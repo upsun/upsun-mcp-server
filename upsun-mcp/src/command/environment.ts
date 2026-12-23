@@ -36,7 +36,7 @@ function sixKeyReply(result: unknown): Record<string, unknown> {
     out[key] = source[key];
   }
 
-  for (const mapKey of ['webapps', 'workers', 'services']) {
+  for (const mapKey of ['webapps', 'workers', 'tasks', 'services']) {
     const map = out[mapKey];
     if (!isPlainObject(map)) {
       continue;

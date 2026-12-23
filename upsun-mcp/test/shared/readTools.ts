@@ -105,7 +105,20 @@ const itemsAreSdkModels = (text: string): void => {
   }
 };
 const capabilitiesAreNames = (organization: { capabilities?: unknown }): void => {
-  expect(organization.capabilities).toEqual(expect.arrayContaining([expect.any(String)]));
+  const { capabilities } = organization;
+  expect(Array.isArray(capabilities)).toBe(true);
+  for (const name of capabilities as unknown[]) {
+    expect(typeof name).toBe('string');
+  }
+};
+/** The default reply leaves out the variables, which can hold secrets. */
+const hidesVariables = (text: string): void => {
+  const deployment = json(text) as Record<string, Record<string, object> | undefined>;
+  for (const key of ['webapps', 'workers', 'tasks', 'services']) {
+    for (const entry of Object.values(deployment[key] ?? {})) {
+      expect(entry).not.toHaveProperty('variables');
+    }
+  }
 };
 
 /**
@@ -150,7 +163,14 @@ const CASES: ToolCase[] = [
     needs: 'primaryRoute',
     check: (text, f) => expect(text).toContain(f.primaryRoute),
   },
-  { tool: 'get-environment-deployment', args: env, check: redactsBasicAuth },
+  {
+    tool: 'get-environment-deployment',
+    args: env,
+    check: text => {
+      redactsBasicAuth(text);
+      hidesVariables(text);
+    },
+  },
   {
     name: 'get-environment-deployment with full',
     tool: 'get-environment-deployment',

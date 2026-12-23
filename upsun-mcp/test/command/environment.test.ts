@@ -100,7 +100,14 @@ const mockDeployment = {
       endpoints: { queue: { host: 'queue.internal', password: 'worker-password' } },
     },
   },
-  tasks: {},
+  tasks: {
+    migrate: {
+      name: 'migrate',
+      type: 'nodejs:22',
+      variables: { env: { TASK_SECRET: 'task-secret' } },
+      access: { ssh: 'contributor' },
+    },
+  },
   services: {
     postgresql: {
       type: 'postgresql:16',
@@ -632,7 +639,7 @@ describe('Environment Command Module', () => {
       expect(reply.workers['app--queue'].endpoints.queue.password).toBeUndefined();
       expect(reply.workers['app--queue'].endpoints.queue.host).toBe('queue.internal');
       expect(reply.routes).toEqual(mockDeployment.routes);
-      expect(reply.tasks).toEqual({});
+      expect(reply.tasks).toEqual({ migrate: { name: 'migrate', type: 'nodejs:22' } });
       expect(reply.restrictRobots).toBe(true);
       expect(result.content[0].text).not.toContain('secret');
       expect(result.content[0].text).not.toContain('password');
