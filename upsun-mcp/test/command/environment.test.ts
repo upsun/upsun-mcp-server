@@ -298,12 +298,11 @@ describe('Environment Command Module', () => {
       registerEnvironment(mockAdapter);
     });
 
-    it('should return the full raw payload with full:true', async () => {
+    it('should return the environment of the SDK', async () => {
       const callback = toolCallbacks['info-environment'];
       const params = {
         project_id: 'test-project-13',
         environment_name: 'main',
-        full: true,
       };
 
       const result = await callback(params);
@@ -319,23 +318,19 @@ describe('Environment Command Module', () => {
       });
     });
 
-    it.each([false, true])(
-      'should redact the basic auth passwords and keep the user names (full: %s)',
-      async full => {
-        mockClient.environments.info.mockResolvedValue(withBasicAuth(mockEnvironment));
+    it('should redact the basic auth passwords and keep the user names', async () => {
+      mockClient.environments.info.mockResolvedValue(withBasicAuth(mockEnvironment));
 
-        const result = await toolCallbacks['info-environment']({
-          project_id: 'test-project-13',
-          environment_name: 'main',
-          full,
-        });
+      const result = await toolCallbacks['info-environment']({
+        project_id: 'test-project-13',
+        environment_name: 'main',
+      });
 
-        expect(result.content[0].text).not.toContain('alice-clear-pw');
-        expect(JSON.parse(result.content[0].text).httpAccess.basicAuth).toEqual({
-          alice: REDACTED,
-        });
-      }
-    );
+      expect(result.content[0].text).not.toContain('alice-clear-pw');
+      expect(JSON.parse(result.content[0].text).httpAccess.basicAuth).toEqual({
+        alice: REDACTED,
+      });
+    });
 
     it('should handle environment info errors', async () => {
       const callback = toolCallbacks['info-environment'];
@@ -356,11 +351,10 @@ describe('Environment Command Module', () => {
       registerEnvironment(mockAdapter);
     });
 
-    it('should return all the fields with full:true', async () => {
+    it('should return the environments of the SDK', async () => {
       const callback = toolCallbacks['list-environment'];
       const params = {
         project_id: 'test-project-13',
-        full: true,
       };
 
       const result = await callback(params);
@@ -376,24 +370,20 @@ describe('Environment Command Module', () => {
       });
     });
 
-    it.each([false, true])(
-      'should redact the basic auth passwords of each environment (full: %s)',
-      async full => {
-        mockClient.environments.list.mockResolvedValue([
-          { ...mockEnvironment, httpAccess: { basicAuth: { alice: 'alice-clear-pw' } } },
-        ]);
+    it('should redact the basic auth passwords of each environment', async () => {
+      mockClient.environments.list.mockResolvedValue([
+        { ...mockEnvironment, httpAccess: { basicAuth: { alice: 'alice-clear-pw' } } },
+      ]);
 
-        const result = await toolCallbacks['list-environment']({
-          project_id: 'test-project-13',
-          full,
-        });
+      const result = await toolCallbacks['list-environment']({
+        project_id: 'test-project-13',
+      });
 
-        expect(result.content[0].text).not.toContain('alice-clear-pw');
-        expect(JSON.parse(result.content[0].text)[0].httpAccess.basicAuth).toEqual({
-          alice: REDACTED,
-        });
-      }
-    );
+      expect(result.content[0].text).not.toContain('alice-clear-pw');
+      expect(JSON.parse(result.content[0].text)[0].httpAccess.basicAuth).toEqual({
+        alice: REDACTED,
+      });
+    });
 
     it('should handle empty environment list', async () => {
       const callback = toolCallbacks['list-environment'];

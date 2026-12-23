@@ -301,13 +301,12 @@ export function registerActivity(adapter: McpAdapter): void {
       inputSchema: {
         project_id: Schema.projectId(),
         activity_id: Schema.activityId(),
-        full: Schema.full(),
       },
     },
-    ToolWrapper.trace('get-activity', async ({ project_id, activity_id, full }) => {
+    ToolWrapper.trace('get-activity', async ({ project_id, activity_id }) => {
       log.debug(`Get Activity ${activity_id} in Project ${project_id}`);
       const result = await adapter.client.activities.get(project_id, activity_id);
-      return Response.json(full ? result : lean(result));
+      return Response.json(result);
     })
   );
 

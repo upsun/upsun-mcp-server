@@ -12,9 +12,11 @@ only in a release PR.
 2. Export it from `src/command/index.ts`.
 3. Call it in the `UpsunMcpServer` constructor (`src/mcpUpsun.ts`).
 
-Read tools add `full: Schema.full()` to the schema and return
-`Response.json(full ? result : lean(result))`. For an enveloped list, pass
-`lean(result, { itemsKey: 'items' })` so the pagination links survive.
+A read tool returns `Response.json(result)`. Only when its raw JSON (`*Raw()`, or
+a direct request) has `_links` or fields to leave out, add `full: Schema.full()`
+to the schema and return `Response.json(full ? result : lean(result))`. For an
+enveloped list, pass `lean(result, { itemsKey: 'items' })` so the pagination
+links survive.
 
 A tool throws `ClientError` (`src/core/errorReporting.ts`) for an input error
 that the caller can fix. Sentry gets every other error.

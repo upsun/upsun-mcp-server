@@ -259,12 +259,11 @@ describe('Activity Command Module', () => {
       registerActivity(mockAdapter);
     });
 
-    it('should return the full raw activity with full:true', async () => {
+    it('should return the activity of the SDK', async () => {
       const callback = toolCallbacks['get-activity'];
       const params = {
         project_id: 'test-project-13',
         activity_id: 'test-activity-123',
-        full: true,
       };
 
       const result = await callback(params);
@@ -781,7 +780,6 @@ describe('Activity Command Module', () => {
       const params = {
         project_id: 'test-project-13',
         activity_id: 'test-activity-123',
-        full: true,
       };
 
       const result = await callback(params);

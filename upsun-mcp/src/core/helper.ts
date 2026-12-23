@@ -113,7 +113,7 @@ export class Schema {
   /**
    * Creates a Zod boolean schema for the lean-output opt-out flag. Read tools
    * return a projected, token-lean payload by default; passing `full: true`
-   * returns all the fields of the SDK or API result.
+   * returns all the fields of the result.
    *
    * @returns An optional Zod boolean schema for the `full` flag.
    */

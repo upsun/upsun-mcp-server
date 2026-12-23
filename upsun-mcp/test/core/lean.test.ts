@@ -12,7 +12,7 @@ import { lean } from '../../src/core/lean.js';
  * untouched while a regression that drops pagination or leaks `_links` fails.
  */
 
-// Bare-array list, as `environments.list()` / `activities.list()` return: each
+// Bare-array list, as the project API returns: each
 // item carries the HAL `_links` block; there is no envelope.
 const rawEnvironmentList = [
   {
@@ -28,7 +28,7 @@ const rawEnvironmentList = [
   },
 ];
 
-// Enveloped list, as `projects.list()` returns: pagination lives on the envelope
+// Enveloped list: pagination lives on the envelope
 // under `links`; the items themselves have no `_links`.
 const rawProjectList = {
   count: 1,
@@ -45,7 +45,7 @@ const rawEnvelopeHalLinks = {
   _links: { self: { href: '/list' }, next: { href: '/list?page=2' } },
 };
 
-// Single resource, as `info()` / `get()` return.
+// Single resource, as the project API returns.
 const rawEnvironment = {
   id: 'main',
   name: 'main',
