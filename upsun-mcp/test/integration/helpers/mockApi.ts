@@ -484,7 +484,7 @@ function organization(): object {
     name: 'mock-org',
     label: 'Mock organization',
     country: 'FR',
-    capabilities: [],
+    capabilities: ['mock_capability'],
     vendor: 'upsun',
     status: 'active',
     created_at: API_TIME,
