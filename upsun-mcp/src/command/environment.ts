@@ -3,11 +3,12 @@
  *
  * This module provides MCP tools for managing Upsun environments, which are
  * isolated instances of applications within a project. Environments can be
- * activated, paused, merged, and redeployed to support different development
- * workflows and deployment strategies.
+ * activated, deactivated, paused, merged, and redeployed to support different
+ * development workflows and deployment strategies.
  */
 
 import { McpAdapter } from '../core/adapter.js';
+import { ClientError } from '../core/errorReporting.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
 import { createLogger } from '../core/logger.js';
 import { BASIC_AUTH_NOTE, redactBasicAuth } from '../core/redact.js';
@@ -64,8 +65,9 @@ function sixKeyReply(result: unknown): Record<string, unknown> {
  * Registers environment management tools with the MCP server.
  *
  * This function adds comprehensive environment management tools including:
- * - activate-environment: Activates a paused environment
- * - delete-environment: Permanently deletes an environment
+ * - activate-environment: Activates an inactive environment
+ * - deactivate-environment: Destroys the services and data of an environment, and keeps its Git branch
+ * - delete-environment: Permanently deletes an inactive environment
  * - info-environment: Retrieves environment details and status
  * - list-environment: Lists all environments in a project
  * - merge-environment: Merges environment changes to parent
@@ -87,7 +89,7 @@ function sixKeyReply(result: unknown): Record<string, unknown> {
 export function registerEnvironment(adapter: McpAdapter): void {
   /**
    * Tool: activate-environment
-   * Activates a previously paused environment, making it available for use.
+   * Activates an inactive environment. The API refuses a paused one.
    *
    * @param project_id - The project ID containing the environment
    * @param environment_name - The name of the environment to activate
@@ -97,7 +99,9 @@ export function registerEnvironment(adapter: McpAdapter): void {
       'activate-environment',
       {
         annotations: { destructiveHint: false },
-        description: 'Activate a environment of upsun project',
+        description:
+          'Activate an inactive environment of upsun project. This deploys it, by default with ' +
+          'the data of its parent environment. For a paused environment, use resume-environment.',
         inputSchema: {
           project_id: Schema.projectId(),
           environment_name: Schema.environmentName(),
@@ -113,8 +117,53 @@ export function registerEnvironment(adapter: McpAdapter): void {
   }
 
   /**
+   * Tool: deactivate-environment
+   * Destroys all the services and data of an environment. Only its Git branch stays.
+   *
+   * @warning This operation is irreversible. Only the default environment is refused: any
+   * other environment must be deactivated before its deletion, even one with no parent.
+   *
+   * @param project_id - The project ID containing the environment
+   * @param environment_name - The name of the environment to deactivate
+   */
+  if (adapter.isMode()) {
+    adapter.server.registerTool(
+      'deactivate-environment',
+      {
+        annotations: { destructiveHint: true },
+        description:
+          'Deactivate an environment of upsun project. WARNING: this permanently destroys all ' +
+          'its services and data. Only its Git branch stays. activate-environment does not ' +
+          'restore the lost data. To stop the services and keep the data, use pause-environment. ' +
+          'The default environment of the project is refused. The reply comes before the end of ' +
+          'the operation: before you call delete-environment, use list-activity with type ' +
+          'environment.deactivate to make sure that the activity is complete.',
+        inputSchema: {
+          project_id: Schema.projectId(),
+          environment_name: Schema.environmentName(),
+        },
+      },
+      ToolWrapper.trace('deactivate-environment', async ({ project_id, environment_name }) => {
+        log.debug(`Deactivate Environment ${environment_name} in Project ${project_id}`);
+        const environment = await adapter.client.environments.info(project_id, environment_name);
+        if (environment.isMain) {
+          throw new ClientError(
+            `${environment_name} is the default environment of the project: this tool does not deactivate it. ` +
+              'To stop its services and keep its data, use pause-environment. ' +
+              'To deactivate it, use the Upsun CLI.'
+          );
+        }
+        const result = await adapter.client.environments.deactivate(project_id, environment_name);
+
+        return Response.json(result);
+      })
+    );
+  }
+
+  /**
    * Tool: delete-environment
-   * Permanently deletes an environment and all its associated data.
+   * Permanently deletes an inactive environment and its Git branch.
+   * The API refuses an active or paused environment.
    *
    * @warning This operation is irreversible and will destroy all data,
    * configurations, and deployments associated with the environment.
@@ -127,7 +176,10 @@ export function registerEnvironment(adapter: McpAdapter): void {
       'delete-environment',
       {
         annotations: { destructiveHint: true },
-        description: 'Delete a environment of upsun project',
+        description:
+          'Delete an inactive environment of upsun project, with its Git branch. An active or ' +
+          'paused environment is refused: call deactivate-environment first, and wait for the ' +
+          'end of its activity.',
         inputSchema: {
           project_id: Schema.projectId(),
           environment_name: Schema.environmentName(),
