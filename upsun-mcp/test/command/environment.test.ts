@@ -1,5 +1,6 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 import { McpAdapter } from '../../src/core/adapter.js';
+import { ClientError } from '../../src/core/errorReporting.js';
 import { registerEnvironment } from '../../src/command/environment.js';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 import { REDACTED } from '../../src/core/redact.js';
@@ -19,6 +20,7 @@ jest.mock('../../src/core/logger', () => ({
 // Explicit mock added for isMode on mockAdapter (single global declaration)
 const mockEnvironmentsApi = {
   activate: jest.fn(),
+  deactivate: jest.fn(),
   delete: jest.fn(),
   info: jest.fn(),
   list: jest.fn(),
@@ -168,6 +170,7 @@ describe('Environment Command Module', () => {
 
     // Setup default mock responses
     mockClient.environments.activate.mockResolvedValue(mockOperationResult);
+    mockClient.environments.deactivate.mockResolvedValue(mockOperationResult);
     mockClient.environments.delete.mockResolvedValue(mockOperationResult);
     mockClient.environments.info.mockResolvedValue(mockEnvironment);
     mockClient.environments.list.mockResolvedValue(mockEnvironmentList);
@@ -189,10 +192,11 @@ describe('Environment Command Module', () => {
     it('should register all environment tools', () => {
       registerEnvironment(mockAdapter);
 
-      expect(mockAdapter.server.registerTool).toHaveBeenCalledTimes(10);
+      expect(mockAdapter.server.registerTool).toHaveBeenCalledTimes(11);
 
       // Verify all tools are registered
       expect(toolCallbacks['activate-environment']).toBeDefined();
+      expect(toolCallbacks['deactivate-environment']).toBeDefined();
       expect(toolCallbacks['delete-environment']).toBeDefined();
       expect(toolCallbacks['info-environment']).toBeDefined();
       expect(toolCallbacks['list-environment']).toBeDefined();
@@ -210,15 +214,16 @@ describe('Environment Command Module', () => {
       const calls = (mockAdapter.server.registerTool as unknown as jest.Mock).mock.calls;
 
       expect(calls[0][0]).toBe('activate-environment');
-      expect(calls[1][0]).toBe('delete-environment');
-      expect(calls[2][0]).toBe('info-environment');
-      expect(calls[3][0]).toBe('list-environment');
-      expect(calls[4][0]).toBe('merge-environment');
-      expect(calls[5][0]).toBe('pause-environment');
-      expect(calls[6][0]).toBe('redeploy-environment');
-      expect(calls[7][0]).toBe('resume-environment');
-      expect(calls[8][0]).toBe('get-environment-urls');
-      expect(calls[9][0]).toBe('get-environment-deployment');
+      expect(calls[1][0]).toBe('deactivate-environment');
+      expect(calls[2][0]).toBe('delete-environment');
+      expect(calls[3][0]).toBe('info-environment');
+      expect(calls[4][0]).toBe('list-environment');
+      expect(calls[5][0]).toBe('merge-environment');
+      expect(calls[6][0]).toBe('pause-environment');
+      expect(calls[7][0]).toBe('redeploy-environment');
+      expect(calls[8][0]).toBe('resume-environment');
+      expect(calls[9][0]).toBe('get-environment-urls');
+      expect(calls[10][0]).toBe('get-environment-deployment');
     });
   });
 
@@ -258,6 +263,59 @@ describe('Environment Command Module', () => {
       };
 
       await expect(callback(params)).rejects.toThrow(errorMessage);
+    });
+  });
+
+  describe('deactivate-environment tool', () => {
+    const params = { project_id: 'test-project-13', environment_name: 'feature' };
+
+    beforeEach(() => {
+      registerEnvironment(mockAdapter);
+      mockClient.environments.info.mockResolvedValue({
+        ...mockEnvironment,
+        name: 'feature',
+        isMain: false,
+      });
+    });
+
+    it('is marked as destructive', () => {
+      const calls = (mockAdapter.server.registerTool as unknown as jest.Mock).mock.calls;
+      const [, config] = calls.find(([name]) => name === 'deactivate-environment') as any[];
+
+      expect(config.annotations).toEqual({ destructiveHint: true });
+    });
+
+    it('deactivates an environment that is not the default one', async () => {
+      const result = await toolCallbacks['deactivate-environment'](params);
+
+      expect(mockClient.environments.deactivate).toHaveBeenCalledWith('test-project-13', 'feature');
+      expect(JSON.parse(result.content[0].text)).toEqual(mockOperationResult);
+    });
+
+    it('refuses the default environment as a caller error, and does not deactivate it', async () => {
+      mockClient.environments.info.mockResolvedValue({ ...mockEnvironment, isMain: true });
+
+      const call = toolCallbacks['deactivate-environment']({ ...params, environment_name: 'main' });
+
+      await expect(call).rejects.toThrow(ClientError);
+      await expect(call).rejects.toThrow('main is the default environment of the project');
+      expect(mockClient.environments.deactivate).not.toHaveBeenCalled();
+    });
+
+    // Without the environment, the tool cannot know if it is the default one.
+    it('does not deactivate when the environment cannot be read', async () => {
+      mockClient.environments.info.mockRejectedValue(new Error('Environment not found'));
+
+      await expect(toolCallbacks['deactivate-environment'](params)).rejects.toThrow(
+        'Environment not found'
+      );
+      expect(mockClient.environments.deactivate).not.toHaveBeenCalled();
+    });
+
+    it('returns the error of the API', async () => {
+      mockClient.environments.deactivate.mockRejectedValue(new Error('Forbidden'));
+
+      await expect(toolCallbacks['deactivate-environment'](params)).rejects.toThrow('Forbidden');
     });
   });
 

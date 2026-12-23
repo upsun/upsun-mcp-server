@@ -20,6 +20,8 @@ export const SEED = {
   organizationId: '01JQ4ZKXN8B2V5R7T9W3Y6H0MC',
   projectId: 'abcdefghij234',
   environmentName: 'main',
+  /** An active environment that is not the default one. */
+  childEnvironmentName: 'feature',
   activityId: 'bk3xq7n2mfp5a',
   // Real backup IDs are 26 characters.
   backupId: 'a1b2c3d4e5f6g7h8i9j0k1l2m3',
@@ -151,6 +153,7 @@ export class MockApi {
   private routes(): [string, RegExp, Handler][] {
     const p = `/projects/(${SEED.projectId})`;
     const e = `${p}/environments/(${SEED.environmentName})`;
+    const child = `${p}/environments/(${SEED.childEnvironmentName})`;
     return [
       ['GET', /^\/\.well-known\/jwks\.json$/, () => ({ keys: [this.jwk] })],
       ['GET', /^\/users\/me$/, () => user()],
@@ -164,6 +167,7 @@ export class MockApi {
       ['GET', new RegExp(`^${p}$`), () => project()],
       ['GET', new RegExp(`^${p}/environments$`), () => [environment()]],
       ['GET', new RegExp(`^${e}$`), () => environment()],
+      ['GET', new RegExp(`^${child}$`), () => childEnvironment()],
       ['GET', new RegExp(`^${e}/deployments/current$`), () => deployment(this.url)],
       [
         'GET',
@@ -210,6 +214,8 @@ export class MockApi {
       ...['activate', 'merge', 'pause', 'redeploy', 'resume', 'backup'].map(
         action => ['POST', new RegExp(`^${e}/${action}$`), accepted] as [string, RegExp, Handler]
       ),
+      // The real API lets a project admin deactivate the default environment too.
+      ['POST', new RegExp(`^(?:${e}|${child})/deactivate$`), accepted],
       ['DELETE', new RegExp(`^${e}$`), deleted],
       ['DELETE', new RegExp(`^${e}/backups/([^/]+)$`), m => m[3] === SEED.backupId && deleted()],
       [
@@ -588,6 +594,20 @@ function environment(): object {
     http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     created_at: API_TIME,
     updated_at: API_TIME,
+  };
+}
+
+function childEnvironment(): object {
+  return {
+    ...environment(),
+    _links: halLinks(`/environments/${SEED.childEnvironmentName}`),
+    id: SEED.childEnvironmentName,
+    name: SEED.childEnvironmentName,
+    machine_name: 'feature-abc1234',
+    title: 'Feature',
+    type: 'development',
+    parent: SEED.environmentName,
+    is_main: false,
   };
 }
 

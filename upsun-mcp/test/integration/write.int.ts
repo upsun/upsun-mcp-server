@@ -7,6 +7,7 @@ const h = useHarness({ 'enable-write': 'true' });
 const P = SEED.projectId;
 const env = { project_id: P, environment_name: SEED.environmentName };
 const e = `/projects/${P}/environments/${SEED.environmentName}`;
+const child = `/projects/${P}/environments/${SEED.childEnvironmentName}`;
 
 interface WriteCase {
   name?: string;
@@ -53,6 +54,14 @@ const CASES: WriteCase[] = [
     ],
   },
   { tool: 'activate-environment', args: env, sends: [{ method: 'POST', path: `${e}/activate` }] },
+  {
+    tool: 'deactivate-environment',
+    args: { project_id: P, environment_name: SEED.childEnvironmentName },
+    sends: [
+      { method: 'GET', path: child },
+      { method: 'POST', path: `${child}/deactivate` },
+    ],
+  },
   { tool: 'delete-environment', args: env, sends: [{ method: 'DELETE', path: e }] },
   { tool: 'merge-environment', args: env, sends: [{ method: 'POST', path: `${e}/merge` }] },
   { tool: 'pause-environment', args: env, sends: [{ method: 'POST', path: `${e}/pause` }] },
@@ -216,6 +225,15 @@ describe('write tools with enable-write', () => {
       );
     });
   }
+
+  it('deactivate-environment refuses the default environment and sends no write request', async () => {
+    const before = h.api.requests.length;
+    const error = await h.session.callError('deactivate-environment', env);
+    expect(error).toContain('main is the default environment of the project');
+    expect(h.api.requests.slice(before)).toEqual([
+      expect.objectContaining({ method: 'GET', path: e }),
+    ]);
+  });
 
   it('list-project finds a new project by its subscription when create-project returns no project ID', async () => {
     const created = await h.session.callJson('create-project', {

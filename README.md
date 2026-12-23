@@ -21,8 +21,9 @@ You don't need to install or run anything locally unless you're developing or cu
 - **list-project**: List projects in an organization. Supports pagination via `page_size` for the first page and `page_link` with `links.next.href` or `links.previous.href` to follow pages.
 
 ### 🌍 Environment Management
-- **activate-environment**: Activate paused environments
-- **delete-environment**: Permanently delete environments
+- **activate-environment**: Activate inactive environments. Use `resume-environment` for a paused one.
+- **deactivate-environment**: Permanently destroy the services and data of an environment, and keep its Git branch. The default environment is refused.
+- **delete-environment**: Permanently delete inactive environments, with their Git branch. Deactivate an active or paused one first.
 - **get-environment-deployment**: List the apps, workers, tasks, services and routes of the current deployment
 - **get-environment-urls**: Get the URLs of the current deployment of an environment, with the route type and primary flag of each URL
 - **info-environment**: Get environment details and status
