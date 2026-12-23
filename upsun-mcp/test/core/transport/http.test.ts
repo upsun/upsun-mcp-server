@@ -487,7 +487,8 @@ describe('HttpTransport Sentry reports', () => {
       await Sentry.flush(1000);
       expect(events.map(event => event.tags?.component)).toEqual(['http']);
       expect(logError).toHaveBeenCalledWith(
-        expect.stringMatching(/^HTTP 500: Error: http fault\n/)
+        'HTTP 500:',
+        expect.objectContaining({ message: 'http fault' })
       );
     } finally {
       logError.mockRestore();

@@ -40,12 +40,12 @@ function handleHttpError(
     return;
   }
   const status = httpStatus(error) ?? 500;
-  const { type, stack } = (error ?? {}) as { type?: unknown; stack?: unknown };
+  const { type } = (error ?? {}) as { type?: unknown };
   if (status < 500) {
     // Do not log the message or the error: they can hold the request body, with secrets.
     coreLog.warn(`HTTP ${status}: ${type ?? 'client error'}`);
   } else {
-    coreLog.error(`HTTP ${status}: ${stack ?? error}`);
+    coreLog.error(`HTTP ${status}:`, error);
   }
   const message =
     status < 500 && error instanceof Error && error.message
