@@ -43,7 +43,7 @@ export function registerCertificate(adapter: McpAdapter): void {
    * @param project_id - The project ID to add the certificate to
    * @param certificate - The public certificate in PEM format
    * @param key - The private key in PEM format
-   * @param chain - The certificate chain in PEM format
+   * @param chain - The certificate chain, one PEM certificate per item (optional)
    */
   if (adapter.isMode()) {
     adapter.server.registerTool(
@@ -55,14 +55,19 @@ export function registerCertificate(adapter: McpAdapter): void {
           project_id: Schema.projectId(),
           certificate: z.string(),
           key: z.string(),
-          chain: z.any(),
+          chain: z
+            .array(z.string())
+            .optional()
+            .describe('The certificate chain, with one PEM certificate per item.'),
         },
       },
       ToolWrapper.trace(
         'add-certificate',
         async ({ project_id, certificate, key, chain }) => {
           log.debug(`Add Certificate in Project ${project_id}`);
-          const result = await adapter.client.certificates.add(project_id, certificate, key, chain);
+          const result = await adapter.client.certificates.add(project_id, certificate, key, {
+            chain,
+          });
           return Response.json(result);
         },
         { logParams: false }

@@ -507,7 +507,6 @@ describe('Environment Command Module', () => {
       const params = {
         project_id: 'test-project-13',
         environment_name: 'main',
-        application_name: 'web',
       };
 
       const result = await callback(params);
@@ -531,7 +530,6 @@ describe('Environment Command Module', () => {
       const params = {
         project_id: 'test-project-13',
         environment_name: 'main',
-        application_name: 'web',
       };
 
       await expect(callback(params)).rejects.toThrow(errorMessage);
