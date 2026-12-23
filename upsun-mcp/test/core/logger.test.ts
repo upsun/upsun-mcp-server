@@ -1,4 +1,5 @@
-import { logger, createLogger, LogLevel, toPinoLevel } from '../../src/core/logger.js';
+import pino from 'pino';
+import { logger, createLogger, jsonOptions, LogLevel, toPinoLevel } from '../../src/core/logger.js';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { setupTestEnvironment, teardownTestEnvironment } from '../helpers/test-env.js';
 
@@ -31,6 +32,67 @@ describe('PinoLogger logging methods', () => {
     });
   });
 });
+describe('production JSON format', () => {
+  /** Logs through the real pino serializers and returns the parsed line. */
+  function logLine(write: (log: any) => void): Record<string, any> {
+    const lines: string[] = [];
+    const pinoInstance = pino(
+      { ...jsonOptions, level: 'debug' },
+      { write: (line: string) => void lines.push(line) }
+    ).child({ component: 'Core' });
+    // @ts-ignore
+    write(new logger.constructor(LogLevel.DEBUG, pinoInstance));
+    expect(lines).toHaveLength(1);
+    return JSON.parse(lines[0]);
+  }
+
+  it.each(['debug', 'info', 'warn', 'error'])('writes the %s level by its name', level => {
+    expect(logLine(log => log[level]('hello')).level).toBe(level);
+  });
+
+  it('writes the bare message, with the time and the component in their own fields', () => {
+    expect(logLine(log => log.info('hello'))).toEqual({
+      level: 'info',
+      time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/),
+      component: 'Core',
+      msg: 'hello',
+    });
+  });
+
+  it('writes the type, message and stack of an error, and none of its other properties', () => {
+    const error = Object.assign(new TypeError('boom'), { response: { body: 'customer data' } });
+    const line = logLine(log => log.error('Failed:', error));
+    expect(line.err).toEqual({ type: 'TypeError', message: 'boom', stack: error.stack });
+    expect(line).not.toHaveProperty('args');
+  });
+
+  it('writes the chain of causes of an error', () => {
+    const root = Object.assign(new Error('ECONNREFUSED'), { response: 'customer data' });
+    const error = new Error('fetch failed', { cause: new Error('connect', { cause: root }) });
+    const { err } = logLine(log => log.error('Failed:', error));
+    expect(err.cause.message).toBe('connect');
+    expect(err.cause.cause).toEqual({ type: 'Error', message: 'ECONNREFUSED', stack: root.stack });
+  });
+
+  it('stops at a chain of causes that loops', () => {
+    const error = new Error('loop');
+    error.cause = error;
+    expect(logLine(log => log.error('Failed:', error)).err.message).toBe('loop');
+  });
+
+  it('writes the second error of a call in the arguments', () => {
+    const line = logLine(log => log.error('Failed:', new Error('first'), new Error('second')));
+    expect(line.err.message).toBe('first');
+    expect(line.args).toEqual([expect.objectContaining({ type: 'Error', message: 'second' })]);
+  });
+
+  it('keeps the other arguments next to an error', () => {
+    const line = logLine(log => log.error('Failed:', 'reason:', new Error('boom')));
+    expect(line.args).toEqual(['reason:']);
+    expect(line.err.message).toBe('boom');
+  });
+});
+
 describe('PinoLogger.setLevel', () => {
   it('sets pinoLogger.level for all LogLevel values', () => {
     const mockPino = {
@@ -113,6 +175,12 @@ describe('Logger', () => {
       const { getLogLevel } = await import('../../src/core/logger.js');
       expect(getLogLevel()).toBe(LogLevel.NONE);
     });
+    it('returns DEBUG for LOG_LEVEL=DEBUG in production', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.LOG_LEVEL = 'DEBUG';
+      const { getLogLevel } = await import('../../src/core/logger.js');
+      expect(getLogLevel()).toBe(LogLevel.DEBUG);
+    });
     it('returns WARN for production env default', async () => {
       process.env.NODE_ENV = 'production';
       delete process.env.LOG_LEVEL;
@@ -180,8 +248,8 @@ describe('Logger', () => {
     testLogger.warn('warn message');
     testLogger.error('error message');
     expect(logs).toEqual([
-      ['warn', 'warn message', { args: [] }],
-      ['error', 'error message', { args: [] }],
+      ['warn', 'warn message', {}],
+      ['error', 'error message', {}],
     ]);
   });
 

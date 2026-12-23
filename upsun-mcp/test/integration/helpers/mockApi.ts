@@ -51,6 +51,11 @@ export const BLACKFIRE_SIGNATURE = {
 
 const API_TIME = '2026-11-01T10:00:00.000000+00:00';
 
+// The project API sends a HAL block on each resource.
+const halLinks = (path: string): object => ({
+  self: { href: `https://api.example.com/projects/${SEED.projectId}${path}` },
+});
+
 /** A recorded API request, for assertions on what the server sent. */
 export interface ApiRequest {
   method: string;
@@ -190,7 +195,7 @@ export class MockApi {
       [
         'POST',
         /^\/organizations\/([^/]+)\/subscriptions$/,
-        m => m[1] === SEED.organizationId && new Reply(201, subscription('provisioning')),
+        m => m[1] === SEED.organizationId && new Reply(201, subscription('requested')),
       ],
       [
         'GET',
@@ -354,6 +359,7 @@ export class MockApi {
 
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (path !== '/.well-known/jwks.json' && (!bearer || this.revokedTokens.has(bearer))) {
+      res.setHeader('www-authenticate', 'Bearer error="invalid_token"');
       return send(res, 401, { error: 'invalid_token' });
     }
 
@@ -478,7 +484,7 @@ function organization(): object {
     name: 'mock-org',
     label: 'Mock organization',
     country: 'FR',
-    capabilities: [],
+    capabilities: ['mock_capability'],
     vendor: 'upsun',
     status: 'active',
     created_at: API_TIME,
@@ -490,7 +496,7 @@ function orgProject(): object {
   return {
     id: SEED.projectId,
     organization_id: SEED.organizationId,
-    subscription_id: '1234567',
+    subscription_id: SEED.subscriptionId,
     vendor: 'upsun',
     region: 'eu-5.platform.sh',
     title: 'Mock project',
@@ -509,6 +515,7 @@ function subscription(status: string): object {
     owner: SEED.userId,
     vendor: 'upsun',
     plan: 'upsun/flexible',
+    // The API can set the project ID after the creation.
     project_id: status === 'active' ? SEED.projectId : null,
     project_title: 'New project',
     project_region: 'eu-5.platform.sh',
@@ -530,6 +537,7 @@ function sshKey(): object {
 
 function project(): object {
   return {
+    _links: halLinks(''),
     id: SEED.projectId,
     title: 'Mock project',
     region: 'eu-5.platform.sh',
@@ -564,6 +572,7 @@ const ROUTE_HTTP_ACCESS = httpAccess('$6$mcpe2esalt$cryptHashOfThePassword');
 
 function environment(): object {
   return {
+    _links: halLinks(`/environments/${SEED.environmentName}`),
     id: SEED.environmentName,
     name: SEED.environmentName,
     machine_name: 'main-bvxea6i',
@@ -613,7 +622,14 @@ function deployment(mockUrl: string): object {
     http_access: httpAccess(FIXTURE_BASIC_AUTH.password),
     variables: [],
     access: [],
-    tasks: {},
+    tasks: {
+      migrate: {
+        name: 'migrate',
+        type: 'nodejs:22',
+        variables: { env: { MOCK_TASK_VARIABLE: 'mock-task-value' } },
+        access: { ssh: 'contributor' },
+      },
+    },
     container_profiles: {},
     project_info: { name: SEED.projectId, settings: {} },
     environment_info: { name: SEED.environmentName, is_main: true, is_production: true },
@@ -666,6 +682,7 @@ function deployment(mockUrl: string): object {
 
 function activity(): object {
   return {
+    _links: halLinks(`/activities/${SEED.activityId}`),
     id: SEED.activityId,
     type: 'environment.push',
     state: 'complete',
@@ -714,6 +731,7 @@ function activityList(query: URLSearchParams): object[] {
 
 function backup(): object {
   return {
+    _links: halLinks(`/environments/${SEED.environmentName}/backups/${SEED.backupId}`),
     id: SEED.backupId,
     status: 'CREATED',
     expires_at: '2026-12-01T10:00:00.000000+00:00',
@@ -735,6 +753,7 @@ function backup(): object {
 
 function certificate(): object {
   return {
+    _links: halLinks(`/certificates/${SEED.certificateId}`),
     id: SEED.certificateId,
     certificate: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n',
     chain: [],
@@ -752,6 +771,7 @@ function certificate(): object {
 
 function domain(): object {
   return {
+    _links: halLinks(`/domains/${SEED.domainName}`),
     id: SEED.domainName,
     type: 'production',
     project: SEED.projectId,

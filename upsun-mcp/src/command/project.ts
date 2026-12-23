@@ -6,12 +6,9 @@
  * top-level containers for applications and environments in the Upsun platform.
  */
 
-import { Subscription, SubscriptionsApi } from 'upsun-sdk-node';
-import { SubscriptionStatusEnum } from 'upsun-sdk-node/dist/model/index.js';
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper, toSdkPagination } from '../core/helper.js';
-import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('MCP:Tool:project-commands');
@@ -34,8 +31,6 @@ const log = createLogger('MCP:Tool:project-commands');
  * ```
  */
 export function registerProject(adapter: McpAdapter): void {
-  log.info('Register Project Handlers');
-
   /**
    * Tool: create-project
    * Creates a new Upsun project within the specified organization.
@@ -50,7 +45,8 @@ export function registerProject(adapter: McpAdapter): void {
       'create-project',
       {
         annotations: { destructiveHint: false },
-        description: 'Create a new upsun project',
+        description:
+          'Create a new upsun project. Returns its subscription before the project is ready. Do not call this tool again to wait: call `list-project` until the `status` of the project is `active`. The project is the one whose `id` is the returned `projectId`. If there is no `projectId` yet, it is the one whose `subscriptionId` is the returned `id`.',
         inputSchema: {
           organization_id: Schema.organizationId(),
           region_host: z.string().default('eu-5.platform.sh'),
@@ -62,29 +58,14 @@ export function registerProject(adapter: McpAdapter): void {
         'create-project',
         async ({ organization_id, name, default_branch, region_host }) => {
           log.debug(`Create Project: ${name} in Organization: ${organization_id}`);
-          const subCreated = await adapter.client.projects.create(organization_id, region_host, {
+          // Do not poll the status here. The platform revokes the caller's access token before the
+          // project is active, and a client that gets a 401 sends this call again.
+          const result = await adapter.client.projects.create(organization_id, region_host, {
             projectTitle: name,
             defaultBranch: default_branch,
           });
 
-          const subscriptionId = subCreated.id;
-          if (!subscriptionId) {
-            throw new Error('Subscription ID is missing from the create response');
-          }
-
-          // The SDK only looks up subscriptions by project ID, which is unset until provisioned.
-          const subApi = new SubscriptionsApi(adapter.client.apiConfig);
-          const getSubscription = (): Promise<Subscription> =>
-            subApi.getOrgSubscription({ organizationId: organization_id, subscriptionId });
-
-          let prjCreated = await getSubscription();
-          while (prjCreated.status !== SubscriptionStatusEnum.ACTIVE) {
-            log.info('Waiting for project to be active...');
-            await delay(10000);
-            prjCreated = await getSubscription();
-          }
-
-          return Response.json(prjCreated);
+          return Response.json(result);
         }
       )
     );
@@ -135,14 +116,13 @@ export function registerProject(adapter: McpAdapter): void {
       description: 'Get information of upsun project',
       inputSchema: {
         project_id: Schema.projectId(),
-        full: Schema.full(),
       },
     },
-    ToolWrapper.trace('info-project', async ({ project_id, full }) => {
+    ToolWrapper.trace('info-project', async ({ project_id }) => {
       log.debug(`Get Information of Project: ${project_id}`);
       const result = await adapter.client.projects.info(project_id);
 
-      return Response.json(full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -164,27 +144,22 @@ export function registerProject(adapter: McpAdapter): void {
       inputSchema: {
         organization_id: Schema.organizationId(),
         ...Schema.pagination(),
-        full: Schema.full(),
       },
     },
     ToolWrapper.traceWithMetrics(
       'list-project',
-      async ({ organization_id, page_size, page_link, full }) => {
+      async ({ organization_id, page_size, page_link }) => {
         log.debug(`List all my projects in Organization: ${organization_id}`);
         const result = await adapter.client.projects.list(
           organization_id,
           toSdkPagination({ page_size, page_link })
         );
 
-        return Response.json(full ? result : lean(result, { itemsKey: 'items' }));
+        return Response.json(result);
       },
       result => ({
         'result.has_content': !!result,
       })
     )
   );
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }

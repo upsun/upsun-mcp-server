@@ -1,0 +1,12 @@
+applications:
+  app:
+    type: 'php:8.5'
+    web:
+      locations:
+        '/':
+          root: ''
+          passthru: '/index.php'
+routes:
+  'https://{default}/':
+    type: upstream
+    upstream: 'app:http'

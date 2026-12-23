@@ -190,7 +190,6 @@ const httpBreakdownSchema = z.object({
     HttpMetricsTimelineUrlsRequestDurationSlotsModeEnum,
     'request_duration_slots'
   ),
-  full: Schema.full(),
 });
 
 const RESOURCES_VIEW_ARGS = {
@@ -228,7 +227,6 @@ const resourcesSchema = z
       .describe('Resource types, such as "cpu" or "memory".'),
     services: stringList('Service names.'),
     services_mode: filterMode(ResourcesSummaryServicesModeEnum, 'services'),
-    full: Schema.full(),
   })
   .superRefine(rejectArgsOutsideVariant('view', RESOURCES_VIEW_ARGS))
   .superRefine((input, ctx) => {
@@ -255,7 +253,6 @@ const serverMetricsSchema = z
       'With view "global": the metrics to return. Default: all.'
     ),
     ...serverFilters,
-    full: Schema.full(),
   })
   .superRefine(rejectArgsOutsideVariant('view', SERVER_METRICS_VIEW_ARGS));
 
@@ -289,7 +286,6 @@ const topSpansSchema = z.object({
   sort: z.enum(BlackfireServerTopSpansSortEnum).optional().describe('Sort order.'),
   ...serverFilters,
   ...requestFilters,
-  full: Schema.full(),
 });
 
 /**
@@ -304,8 +300,6 @@ const topSpansSchema = z.object({
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerObservability(adapter: McpAdapter): void {
-  log.info('Register Observability Handlers');
-
   adapter.server.registerTool(
     'get-environment-observability',
     {
@@ -361,7 +355,7 @@ export function registerObservability(adapter: McpAdapter): void {
             : await api.httpMetricsTimelineUserAgentsRaw(request);
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -391,7 +385,7 @@ export function registerObservability(adapter: McpAdapter): void {
             : await api.resourcesByServiceRaw(request as ResourcesByServiceRequest);
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -422,7 +416,7 @@ export function registerObservability(adapter: McpAdapter): void {
           : await api.blackfirePhpServerCachesRaw(request as BlackfirePhpServerCachesRequest);
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -474,7 +468,7 @@ export function registerObservability(adapter: McpAdapter): void {
       } as BlackfireServerTopSpansRequest);
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 }

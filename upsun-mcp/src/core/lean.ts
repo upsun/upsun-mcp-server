@@ -4,8 +4,9 @@
  * The Upsun API returns raw HAL: every resource carries a `_links` block
  * (~28 entries on an environment) and sometimes an `_embedded` block. An MCP
  * client invokes actions by tool name, not by following hypermedia links, so
- * that envelope is dead weight it pays for in context tokens. Stripping it from
- * an environment list cuts ~68% of the payload.
+ * that envelope is dead weight it pays for in context tokens. The SDK
+ * models have no such block: only tools that read the raw JSON, such as
+ * `list-activity`, use this module.
  *
  * This is a denylist, not an allowlist: we remove the two HAL keys and pass
  * everything else through. New API fields appear automatically, and there is
@@ -15,8 +16,8 @@
  * next/previous page cursor in the response *envelope* (the wrapper around the
  * items array), and the tools instruct the agent to follow `links.next.href`.
  * So the HAL keys are stripped only from resource objects — list items and
- * single `info`/`get` results — never from the list envelope. Callers opt back
- * into the raw payload with `full: true`.
+ * single `info`/`get` results — never from the list envelope. With
+ * `full: true`, a tool skips this step and returns the raw payload.
  */
 
 /** HAL keys removed from every resource object. */

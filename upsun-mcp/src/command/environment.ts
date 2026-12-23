@@ -9,7 +9,6 @@
 
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
-import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 import { BASIC_AUTH_NOTE, redactBasicAuth } from '../core/redact.js';
 import { deployedRoutes } from './route.js';
@@ -37,7 +36,7 @@ function sixKeyReply(result: unknown): Record<string, unknown> {
     out[key] = source[key];
   }
 
-  for (const mapKey of ['webapps', 'workers', 'services']) {
+  for (const mapKey of ['webapps', 'workers', 'tasks', 'services']) {
     const map = out[mapKey];
     if (!isPlainObject(map)) {
       continue;
@@ -86,8 +85,6 @@ function sixKeyReply(result: unknown): Record<string, unknown> {
  * ```
  */
 export function registerEnvironment(adapter: McpAdapter): void {
-  log.info('Register Environment Handlers');
-
   /**
    * Tool: activate-environment
    * Activates a previously paused environment, making it available for use.
@@ -163,14 +160,13 @@ export function registerEnvironment(adapter: McpAdapter): void {
       inputSchema: {
         project_id: Schema.projectId(),
         environment_name: Schema.environmentName(),
-        full: Schema.full(),
       },
     },
-    ToolWrapper.trace('info-environment', async ({ project_id, environment_name, full }) => {
+    ToolWrapper.trace('info-environment', async ({ project_id, environment_name }) => {
       log.debug(`Get Info of Environment ${environment_name} in Project ${project_id}`);
       const result = await adapter.client.environments.info(project_id, environment_name);
 
-      return Response.json(redactBasicAuth(full ? result : lean(result)));
+      return Response.json(redactBasicAuth(result));
     })
   );
 
@@ -190,14 +186,13 @@ export function registerEnvironment(adapter: McpAdapter): void {
       description: 'List all environments of upsun project. ' + BASIC_AUTH_NOTE,
       inputSchema: {
         project_id: Schema.projectId(),
-        full: Schema.full(),
       },
     },
-    ToolWrapper.trace('list-environment', async ({ project_id, full }) => {
+    ToolWrapper.trace('list-environment', async ({ project_id }) => {
       log.debug(`List Environments in Project ${project_id}`);
       const result = await adapter.client.environments.list(project_id);
 
-      return Response.json(redactBasicAuth(full ? result : lean(result)));
+      return Response.json(redactBasicAuth(result));
     })
   );
 
@@ -270,18 +265,16 @@ export function registerEnvironment(adapter: McpAdapter): void {
    *
    * @param project_id - The project ID containing the environment
    * @param environment_name - The name of the environment to redeploy
-   * @param application_name - The specific application to redeploy (optional)
    */
   if (adapter.isMode()) {
     adapter.server.registerTool(
       'redeploy-environment',
       {
         annotations: { destructiveHint: false },
-        description: 'Redeploy a environment of upsun project',
+        description: 'Redeploy an environment of upsun project, with all its applications',
         inputSchema: {
           project_id: Schema.projectId(),
           environment_name: Schema.environmentName(),
-          application_name: Schema.applicationName().optional(),
         },
       },
       ToolWrapper.trace('redeploy-environment', async ({ project_id, environment_name }) => {

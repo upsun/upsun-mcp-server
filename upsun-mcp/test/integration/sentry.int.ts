@@ -151,7 +151,7 @@ describe('Sentry error reports', () => {
     ]);
   });
 
-  // express.json() skips text/plain, so the MCP adapter reads the body itself and gets Node's "aborted" error.
+  // express.json() skips text/plain, so the MCP adapter reads the body itself: it answers 499 and calls no onerror.
   it('sends no event when the client closes the connection during the request body', async () => {
     const { hostname, port } = new URL(h.server.url);
     const socket = connect(Number(port), hostname);
@@ -172,12 +172,13 @@ describe('Sentry error reports', () => {
     await new Promise(resolve => setTimeout(resolve, 100));
     socket.destroy();
     await closed;
-    h.api.faults.set(environmentsPath, 500);
+    // Sentry's Dedupe drops an event equal to the one before it: no other test here uses a 502, in any test order.
+    h.api.faults.set(environmentsPath, 502);
     await h.session.callError('list-environment', { project_id: SEED.projectId });
 
-    expect((await sink.settledEvents(1)).map(event => event.tags?.tool)).toEqual([
-      'list-environment',
-    ]);
+    const events = await sink.settledEvents(1);
+    expect(events.map(event => event.tags?.tool)).toEqual(['list-environment']);
+    expect(events[0].exception?.values?.at(-1)?.value).toBe('HTTP 502 Bad Gateway');
   });
 
   it('sends no event for an API key that Upsun Auth refuses', async () => {

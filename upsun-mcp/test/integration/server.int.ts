@@ -60,6 +60,65 @@ describe('bearer token verification (AI-231)', () => {
   });
 });
 
+describe('field names of a list', () => {
+  const project = { project_id: SEED.projectId };
+  const environment = { ...project, environment_name: SEED.environmentName };
+
+  // The SDK converts a list and a single object with different parsers.
+  it.each([
+    ['list-environment', project, 'info-environment', environment],
+    ['list-domain', project, 'get-domain', { ...project, domain_name: SEED.domainName }],
+    ['list-backup', environment, 'get-backup', { ...environment, backup_id: SEED.backupId }],
+    [
+      'list-certificate',
+      project,
+      'get-certificate',
+      { ...project, certificate_id: SEED.certificateId },
+    ],
+  ])('%s returns the same object as the read of one item', async (list, listArgs, get, getArgs) => {
+    const items = await h.session.callJson(list, listArgs);
+    expect(items).toEqual([await h.session.callJson(get, getArgs)]);
+    expect(items[0]).toHaveProperty('createdAt', '2026-11-01T10:00:00.000Z');
+  });
+
+  it('list-activity keeps the exact created_at, which starts_at takes, and drops _links', async () => {
+    const [activity] = await h.session.callJson('list-activity', project);
+    expect(activity).toHaveProperty('created_at', '2026-11-01T10:00:00.000000+00:00');
+    expect(activity).not.toHaveProperty('_links');
+  });
+
+  it('list-activity returns _links with full', async () => {
+    const [activity] = await h.session.callJson('list-activity', { ...project, full: true });
+    expect(activity).toHaveProperty('_links.self.href');
+  });
+});
+
+it('answers a request body that is too large with a JSON-RPC error and no server path', async () => {
+  const response = await fetch(h.server.mcpUrl, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${h.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ padding: 'x'.repeat(200 * 1024) }),
+  });
+
+  expect(response.status).toBe(413);
+  expect(await response.json()).toEqual({
+    jsonrpc: '2.0',
+    error: { code: -32000, message: 'request entity too large' },
+    id: null,
+  });
+});
+
+it('logs a malformed request body by its error type, without the body', async () => {
+  const response = await fetch(h.server.mcpUrl, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${h.token}`, 'content-type': 'application/json' },
+    body: 'secret-key',
+  });
+
+  expect(response.status).toBe(400);
+  expect(await h.server.logLine('HTTP 400')).toMatch(/HTTP 400: entity\.parse\.failed$/);
+});
+
 it('list-activity sends the environment, type, count and starts_at to the API', async () => {
   await h.session.callText('list-activity', {
     project_id: SEED.projectId,
@@ -254,5 +313,18 @@ describe('Observability results of the mock', () => {
         },
       ],
     });
+  });
+
+  // A 401 with no challenge does not refuse the token: the client must not sign in again.
+  it('list-continuous-profiling-apps gives a tool error when the API answers 401 with no challenge', async () => {
+    const path = `/projects/${SEED.projectId}/environments/${SEED.environmentName}/continuous-profiling`;
+    h.api.faults.set(path, 401);
+    try {
+      expect(await h.session.callError('list-continuous-profiling-apps', env)).toContain(
+        'HTTP 401 Unauthorized'
+      );
+    } finally {
+      h.api.faults.delete(path);
+    }
   });
 });

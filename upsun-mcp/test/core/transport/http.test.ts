@@ -13,8 +13,11 @@ import { GatewayServer } from '../../../src/core/gateway.js';
 import { HttpTransport, isClientRejection } from '../../../src/core/transport/http.js';
 import { JwtTokenVerifier, WritableMode } from '../../../src/core/authentication.js';
 import { ToolWrapper } from '../../../src/core/helper.js';
+import { logger } from '../../../src/core/logger.js';
+import type { Logger } from '../../../src/core/logger.js';
 import { createTestAuth } from '../../helpers/jwt.js';
 import type { TestAuth } from '../../helpers/jwt.js';
+import { REFUSED_BODIES } from '../../shared/mcp.js';
 
 /** Adapter whose server has one tool that fails with an upstream 401. */
 class StubAdapter {
@@ -262,6 +265,54 @@ describe('HttpTransport', () => {
     expect(res.body.error.message).toBe('Method not allowed.');
   });
 
+  it.each([
+    ...REFUSED_BODIES,
+    ['malformed JSON', '{not json', 'application/json', 400, -32700] as const,
+  ])('should answer %s with a JSON-RPC error', async (_, body, contentType, status, code) => {
+    const res = await request(gateway.app).post('/mcp').set('content-type', contentType).send(body);
+
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({
+      jsonrpc: '2.0',
+      error: { code, message: expect.any(String) },
+      id: null,
+    });
+  });
+
+  it.each([
+    [
+      'an unexpected error with no detail',
+      new Error('failed in /app/server/path'),
+      500,
+      'Internal Server Error',
+    ],
+    ['a client error that has no message', { status: 400 }, 400, 'Bad Request'],
+    [
+      'an error with a success status',
+      Object.assign(new Error('failed in /app/server/path'), { status: 200 }),
+      500,
+      'Internal Server Error',
+    ],
+    [
+      'an error with a status that HTTP does not have',
+      Object.assign(new Error('failed in /app/server/path'), { status: 1000 }),
+      500,
+      'Internal Server Error',
+    ],
+  ])('should answer %s with the text of its status', async (_, error, status, message) => {
+    const handle = jest.spyOn(HttpTransport.prototype, 'handle').mockRejectedValue(error);
+    try {
+      gateway = new GatewayServer(StubAdapter as any, undefined, auth.verifier());
+
+      const res = await post({ 'upsun-api-token': 'the-key' }, initialize);
+
+      expect(res.status).toBe(status);
+      expect(res.body.error).toEqual({ code: -32000, message });
+    } finally {
+      handle.mockRestore();
+    }
+  });
+
   it('should require authentication', async () => {
     const res = await post({}, initialize);
 
@@ -421,6 +472,28 @@ describe('HttpTransport Sentry reports', () => {
     expect(res.status).toBe(406);
     await Sentry.flush(1000);
     expect(events).toEqual([]);
+  });
+
+  it('reports and logs an unexpected error of the HTTP layer', async () => {
+    const logError = jest.spyOn(Object.getPrototypeOf(logger) as Logger, 'error');
+    const handle = jest
+      .spyOn(HttpTransport.prototype, 'handle')
+      .mockRejectedValue(new Error('http fault'));
+    try {
+      gateway = new GatewayServer(StubAdapter as any, undefined, auth.verifier());
+      const res = await post({}, initialize);
+
+      expect(res.status).toBe(500);
+      await Sentry.flush(1000);
+      expect(events.map(event => event.tags?.component)).toEqual(['http']);
+      expect(logError).toHaveBeenCalledWith(
+        'HTTP 500:',
+        expect.objectContaining({ message: 'http fault' })
+      );
+    } finally {
+      logError.mockRestore();
+      handle.mockRestore();
+    }
   });
 
   // The legacy path throws out of the fetch handler, to the toNodeHandler onerror.

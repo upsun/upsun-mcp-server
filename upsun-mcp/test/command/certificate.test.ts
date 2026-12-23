@@ -99,7 +99,7 @@ describe('Certificate Command Module', () => {
         project_id: 'test-project-13',
         certificate: 'CERT_DATA',
         key: 'KEY_DATA',
-        chain: 'CHAIN_DATA',
+        chain: ['CHAIN_DATA'],
       };
       const result = await callback(params);
       expect(result).toEqual({
@@ -124,16 +124,40 @@ describe('Certificate Command Module', () => {
           '-----END PRIVATE KEY-----',
         ].join('\n'),
         chain: [
-          '-----BEGIN CERTIFICATE-----',
-          'MIIDXTCCAkWgAwIBAgIJAKlS9kKN7mGPMA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNV',
-          'BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX',
-          '-----END CERTIFICATE-----',
-        ].join('\n'),
+          [
+            '-----BEGIN CERTIFICATE-----',
+            'MIIDXTCCAkWgAwIBAgIJAKlS9kKN7mGPMA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNV',
+            'BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX',
+            '-----END CERTIFICATE-----',
+          ].join('\n'),
+        ],
       };
       const result = await callback(params);
       expect(result).toEqual({
         content: [{ type: 'text', text: JSON.stringify('certificate-added', null, 2) }],
       });
+    });
+    it('sends the chain as a list of PEM certificates', async () => {
+      await callThroughInputSchema('add-certificate', {
+        project_id: 'abcdefghijklm',
+        certificate: 'CERT',
+        key: 'KEY',
+        chain: ['CA1', 'CA2'],
+      });
+      expect(mockClient.certificates.add).toHaveBeenCalledWith('abcdefghijklm', 'CERT', 'KEY', {
+        chain: ['CA1', 'CA2'],
+      });
+    });
+    // The API takes a list only: a single string must fail, not lose the chain.
+    it('refuses a chain that is a single string', async () => {
+      await expect(
+        callThroughInputSchema('add-certificate', {
+          project_id: 'abcdefghijklm',
+          certificate: 'CERT',
+          key: 'KEY',
+          chain: 'CA1',
+        })
+      ).rejects.toThrow('expected array');
     });
   });
 
@@ -232,7 +256,7 @@ describe('Certificate Command Module', () => {
             project_id: 'proj',
             certificate: 'cert',
             key: 'key',
-            chain: 'chain',
+            chain: ['chain'],
           },
         },
         {

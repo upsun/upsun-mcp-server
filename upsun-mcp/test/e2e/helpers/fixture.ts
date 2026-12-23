@@ -46,6 +46,7 @@ function firstKey(map: unknown, key: FixtureKey, invalid: Invalid): string | und
 const TOOL_OF_KEY: [string, FixtureKey][] = [
   ['info-project', 'organizationId'],
   ['list-route', 'primaryRoute'],
+  ['list-route', 'blackfireTarget'],
   ['list-activity', 'activityId'],
   ['list-backup', 'backupId'],
   ['list-certificate', 'certificateId'],
@@ -146,6 +147,7 @@ export async function resolveFixture(session: McpSession, config: E2eConfig): Pr
     projectId,
     environmentName,
     primaryRoute,
+    blackfireTarget: primaryRoute,
     activityId: activity?.id,
     backupId,
     certificateId,

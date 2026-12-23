@@ -27,10 +27,6 @@ const CASES: WriteCase[] = [
         path: `/organizations/${SEED.organizationId}/subscriptions`,
         body: { project_region: 'eu-5.platform.sh', project_title: 'New', default_branch: 'main' },
       },
-      {
-        method: 'GET',
-        path: `/organizations/${SEED.organizationId}/subscriptions/${SEED.subscriptionId}`,
-      },
     ],
   },
   {
@@ -90,7 +86,19 @@ const CASES: WriteCase[] = [
   },
   {
     tool: 'add-certificate',
-    args: { project_id: P, certificate: 'CERT', key: 'KEY', chain: [] },
+    args: { project_id: P, certificate: 'CERT', key: 'KEY', chain: ['CA1', 'CA2'] },
+    sends: [
+      {
+        method: 'POST',
+        path: `/projects/${P}/certificates`,
+        body: { certificate: 'CERT', key: 'KEY', chain: ['CA1', 'CA2'] },
+      },
+    ],
+  },
+  {
+    name: 'add-certificate without a chain',
+    tool: 'add-certificate',
+    args: { project_id: P, certificate: 'CERT', key: 'KEY' },
     sends: [
       {
         method: 'POST',
@@ -208,6 +216,20 @@ describe('write tools with enable-write', () => {
       );
     });
   }
+
+  it('list-project finds a new project by its subscription when create-project returns no project ID', async () => {
+    const created = await h.session.callJson('create-project', {
+      organization_id: SEED.organizationId,
+      name: 'New',
+    });
+    expect(created).toMatchObject({ id: SEED.subscriptionId, status: 'requested' });
+    expect(created).not.toHaveProperty('projectId');
+
+    const { items } = await h.session.callJson('list-project', {
+      organization_id: SEED.organizationId,
+    });
+    expect(items).toContainEqual(expect.objectContaining({ id: P, subscriptionId: created.id }));
+  });
 
   it('every write tool of tools/list has a case', async () => {
     const readOnly = new Set(await readOnlyTools());

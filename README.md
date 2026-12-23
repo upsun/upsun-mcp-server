@@ -906,30 +906,35 @@ machine; the access token comes from the Upsun CLI and is never printed.
 
 The suite reads a fixture project: a deployed environment of an organization, with a primary route, at least one
 complete push activity, one backup, and the basic auth that `npm run test:e2e:setup` sets. The cases that need these
-values fail when the suite cannot read them. The basic auth cases check that no tool sends its password. To add the
-basic auth to a fixture made before the script set it:
-
-```bash
-upsun environment:http-access --project <project-id> --environment main \
-  --auth mcp-e2e:mcp-e2e-redaction-check --enabled 1
-```
+values fail when the suite cannot read them. The basic auth cases check that no tool sends its password. The fixture
+app is in `upsun-mcp/test/e2e/fixture-app/`. The script sets the basic auth with `environment:http-access`; its
+credential must match `FIXTURE_BASIC_AUTH` in `test/shared/readTools.ts`.
 
 Some values are optional: certificates, domains, and the Observability values (a service, a transaction, a profile, and a
 continuous profiling app). When the project has none (an empty list), the suite skips the cases that need it and
 gives the reason. When the tool that gives a value fails or returns a malformed result, the cases that need the value
-fail, optional or not. A skipped case did not check its tool: read the list of skipped cases after each run. The fixture that
-`npm run test:e2e:setup` makes gets no traffic, so it has no transaction or profile. The script creates the fixture
-on the `MCP_E2E_TARGET` target, with the CLI of that target. Staging accounts are reset every week, so create the
-staging fixture again when it is gone:
+fail, optional or not. A skipped case did not check its tool: read the list of skipped cases after each run. The fixture app
+names its Blackfire transaction `mcp-e2e-fixture`, but the script sends it no traffic: the transaction exists only
+after requests to the fixture route, and a profile only after a `create-blackfire-profile` call. The production
+fixture has the custom domain `mcp-e2e-fixture.plat.farm`, so `get-domain` runs there. The script creates the fixture
+on the `MCP_E2E_TARGET` target, with the CLI of that target. It finds the `mcp-e2e-fixture` project of the
+organization, or creates it when it is gone, then deploys the fixture app to it. Run it again after a change to the
+app: it overwrites the code of the same project. On staging, use your own organization: staging accounts are reset
+every week, and the script creates the project again. On production, the organization is `upsun-internal` by
+default, and the script stops when the project does not exist. To create the production fixture again, run
+`upsun project:create --org upsun-internal --region eu-5.platform.sh --title mcp-e2e-fixture --default-branch main --no-set-remote`,
+then the script. To give it its domain again, run
+`upsun project:curl -p <project-id> domains --json '{"name": "mcp-e2e-fixture.plat.farm", "bypass_subdomain_protection": true}'`,
+point the `mcp-e2e-fixture` record of `plat.farm` (in `platformsh/dns/aws-production`) at the new project, and ask
+an SRE to clear the `banned_domains` of the project, so that it gets a certificate:
 
 ```bash
 cd upsun-mcp
 upsunstg login
-# Organization name or ID, and a region from `upsunstg api:curl /regions`.
+# Organization name or ID; a region from `upsunstg api:curl /regions` when the project must be created.
 MCP_E2E_ORGANIZATION=<org> MCP_E2E_REGION=<region> npm run test:e2e:setup
-# The production fixture: a region from `upsun api:curl /regions`.
 upsun login
-MCP_E2E_TARGET=production MCP_E2E_ORGANIZATION=<org> MCP_E2E_REGION=<region> npm run test:e2e:setup
+MCP_E2E_TARGET=production npm run test:e2e:setup
 ```
 
 The last line of the output is the `export MCP_E2E_PROJECT=...` line to run. Then run the suite:
@@ -939,6 +944,16 @@ MCP_E2E_PROJECT=<project-id> npm run test:e2e
 MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 ```
 
+The suite calls no write tool, except in the `create-project` test, which is off by default. This test creates a real
+project in the organization and region of the fixture, waits until it is active (1 to 2 minutes), checks that there is
+only one, and deletes it. It runs on staging only:
+
+```bash
+MCP_E2E_CREATE_PROJECT=1 MCP_E2E_PROJECT=<project-id> npm run test:e2e -- create-project
+```
+
+If the test stops before the end, delete the project named `mcp-e2e-create-<timestamp>`.
+
 | Variable | Default | Use |
 | --- | --- | --- |
 | `MCP_E2E_PROJECT` | required | Fixture project ID |
@@ -946,9 +961,10 @@ MCP_E2E_TARGET=production MCP_E2E_PROJECT=<project-id> npm run test:e2e
 | `MCP_E2E_TARGET` | `staging` | `staging` or `production`: sets the defaults below |
 | `MCP_E2E_URL` | from the target | Server URL, without `/mcp` |
 | `MCP_E2E_AUTH_URL` | from the target | Expected authorization server |
-| `MCP_E2E_CLI` | from the target | CLI that prints the token and that `test:e2e:setup` uses |
+| `MCP_E2E_CLI` | from the target | CLI that prints the token and that `test:e2e:setup` uses. The setup stops when this CLI is not on the target. |
 | `MCP_E2E_SKIP_OBSERVABILITY` | unset | `1` skips the log, Observability and profiling tools. Set it on staging, where the Observability and profiling endpoints fail. |
 | `MCP_E2E_CHECK_OUTPUT_SCHEMAS` | unset | `1` fails a read case whose output violates the tool's output schema (built from the OpenAPI spec). The server only checks these schemas in shadow. |
+| `MCP_E2E_CREATE_PROJECT` | unset | `1` runs the `create-project` test, which creates and deletes a real project. Staging only. |
 
 The end-to-end and integration suites run the same read-tool cases: to cover a new read tool or a fixed bug, add a
 row to `CASES` in `test/shared/readTools.ts`. Both suites fail while a tool of `tools/list` has no row. The mock
@@ -961,6 +977,13 @@ The server includes comprehensive logging. Set the log level:
 ```env
 LOG_LEVEL=DEBUG  # DEBUG, INFO, WARN, ERROR, NONE
 ```
+
+With `NODE_ENV=production`, each log line is a JSON object (`level`, `time`, `component`, `msg`, `args`, `err`), and
+Upsun Logs reads its severity. With any other value, the lines are colored text for a terminal.
+
+On Upsun, `upsun-mcp/.environment` sets `NODE_ENV=production` at runtime, with `LOG_LEVEL=INFO` on production and
+`LOG_LEVEL=DEBUG` on the other environments. To change the level of one environment, set the `env:LOG_LEVEL` variable on it
+with `--inheritable false`; by default, its child environments get the value too. DEBUG lines name projects, environments and hosts.
 
 ### Error Monitoring
 

@@ -49,8 +49,6 @@ export async function deployedRoutes(
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerRoute(adapter: McpAdapter): void {
-  log.info('Register Route Handlers');
-
   adapter.server.registerTool(
     'get-route',
     {

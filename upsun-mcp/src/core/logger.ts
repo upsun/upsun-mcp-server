@@ -21,7 +21,8 @@ export const getLogLevel = (): LogLevel => {
   const env = appConfig.nodeEnv;
   const logLevel = appConfig.logLevel;
 
-  if (logLevel) {
+  // DEBUG is 0, so a truthiness check would ignore it.
+  if (logLevel !== undefined) {
     return logLevel;
   }
 
@@ -54,11 +55,55 @@ export const toPinoLevel = (level: LogLevel): pino.LevelWithSilent => {
   }
 };
 
+// Bounds a chain of causes that loops.
+const MAX_CAUSES = 5;
+
+/** Keeps only these fields: an SDK error also carries the API request and response. */
+function serializeError(error: Error, causesLeft = MAX_CAUSES): Record<string, unknown> {
+  const { name, message, stack, cause } = error;
+  return {
+    type: name,
+    message,
+    stack,
+    ...(cause instanceof Error &&
+      causesLeft > 0 && { cause: serializeError(cause, causesLeft - 1) }),
+  };
+}
+
+/** Production format: one JSON object per line. Upsun Logs reads `level` and `msg`. */
+export const jsonOptions: pino.LoggerOptions = {
+  // Upsun already adds the instance to each line.
+  base: undefined,
+  timestamp: pino.stdTimeFunctions.isoTime,
+  formatters: { level: label => ({ level: label }) },
+  serializers: {
+    err: (err: Error) => serializeError(err),
+    args: (args: unknown[]) => args.map(arg => (arg instanceof Error ? serializeError(arg) : arg)),
+  },
+};
+
+const level = toPinoLevel(getLogLevel());
+
+// Bounds the memory that the waiting lines use when the reader of stdout stalls.
+const MAX_BUFFERED_BYTES = 1024 * 1024;
+
+/** Asynchronous, so a stalled reader of stdout does not block the server. */
+const stdout =
+  appConfig.nodeEnv === 'production'
+    ? pino.destination({
+        sync: false,
+        maxLength: MAX_BUFFERED_BYTES,
+        // With the default of 0, flush() calls back before the write ends.
+        minLength: 1,
+      })
+    : undefined;
+
 // Create the base Pino logger instance
-const basePinoLogger = pino({
-  level: toPinoLevel(getLogLevel()),
-  ...(appConfig.nodeEnv !== 'production'
-    ? {
+const basePinoLogger =
+  stdout !== undefined
+    ? pino({ ...jsonOptions, level }, stdout)
+    : pino({
+        level,
         // Development: Pretty formatted logs with the requested format
         transport: {
           target: 'pino-pretty',
@@ -69,12 +114,44 @@ const basePinoLogger = pino({
             messageFormat: '[{component}]: {msg}',
           },
         },
-      }
-    : {
-        // Production: JSON logs to stdout
-        timestamp: pino.stdTimeFunctions.isoTime,
-      }),
+      });
+
+let droppedLines = 0;
+stdout?.on('drop', () => droppedLines++);
+stdout?.on('drain', () => {
+  if (droppedLines > 0) {
+    const count = droppedLines;
+    droppedLines = 0;
+    basePinoLogger.warn(`Dropped ${count} log lines: the reader of stdout was too slow`);
+  }
 });
+
+/**
+ * Writes the waiting log lines. Call it before `process.exit()`: the flush that pino runs at exit
+ * never ends when the reader of stdout stalled or stopped.
+ *
+ * @param timeoutMs - Time after which the waiting lines are lost
+ */
+export async function flushLogs(timeoutMs: number = 1000): Promise<void> {
+  if (stdout === undefined) return;
+  await new Promise<void>(resolve => {
+    const timer = setTimeout(() => {
+      stdout.flushSync = (): void => {};
+      resolve();
+    }, timeoutMs);
+    stdout.flush(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** Puts the first Error in `err`, where pino-pretty also shows it. */
+function toFields(args: unknown[]): { args?: unknown[]; err?: Error } {
+  const err = args.find(arg => arg instanceof Error);
+  const rest = args.filter(arg => arg !== err);
+  return { ...(rest.length > 0 && { args: rest }), ...(err && { err }) };
+}
 
 class PinoLogger implements Logger {
   private level: LogLevel;
@@ -98,25 +175,25 @@ class PinoLogger implements Logger {
 
   debug(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.DEBUG) {
-      this.pinoLogger.debug({ args }, message);
+      this.pinoLogger.debug(toFields(args), message);
     }
   }
 
   info(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.INFO) {
-      this.pinoLogger.info({ args }, message);
+      this.pinoLogger.info(toFields(args), message);
     }
   }
 
   warn(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.WARN) {
-      this.pinoLogger.warn({ args }, message);
+      this.pinoLogger.warn(toFields(args), message);
     }
   }
 
   error(message: string, ...args: unknown[]): void {
     if (this.level <= LogLevel.ERROR) {
-      this.pinoLogger.error({ args }, message);
+      this.pinoLogger.error(toFields(args), message);
     }
   }
 }

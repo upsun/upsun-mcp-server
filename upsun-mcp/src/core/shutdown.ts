@@ -1,4 +1,4 @@
-import { createLogger } from './logger.js';
+import { createLogger, flushLogs } from './logger.js';
 
 const log = createLogger('main');
 
@@ -20,8 +20,9 @@ export function createShutdownHandler(
     if (shuttingDown) return;
     shuttingDown = true;
     // Bound the flush so a stalled exporter cannot hold the process until SIGKILL.
-    setTimeout(() => {
+    setTimeout(async () => {
       log.warn('Shutdown timed out, forcing exit');
+      await flushLogs();
       process.exit(1);
     }, timeoutMs).unref();
     log.info('Shutting down gracefully...');
@@ -31,6 +32,7 @@ export function createShutdownHandler(
     } catch (error) {
       log.error('Shutdown flush failed:', error);
     }
+    await flushLogs();
     process.exit(0);
   };
 }

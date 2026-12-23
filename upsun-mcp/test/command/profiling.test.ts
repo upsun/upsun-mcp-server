@@ -273,7 +273,7 @@ describe('Profiling Command Module', () => {
     it.each(['profile', 'graph', 'timeline', 'subprofiles'])(
       'calls the %s view of the profile',
       async view => {
-        tools.respondWith({ uuid: PROFILE_UUID, _links: { self: { href: '/p' } } });
+        tools.respondWith({ uuid: PROFILE_UUID });
 
         const result = parsedText(
           await tools.callbacks['get-environment-profile']({ ...env, uuid: PROFILE_UUID, view })

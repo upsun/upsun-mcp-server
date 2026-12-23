@@ -132,41 +132,6 @@ describe('Helper Module', () => {
       });
     });
 
-    describe('applicationName', () => {
-      it('should return a string schema for application names', () => {
-        const schema = Schema.applicationName();
-        expect(schema).toBeInstanceOf(z.ZodString);
-        expect(schema.parse('my-app')).toBe('my-app');
-        expect(schema.parse('backend-service')).toBe('backend-service');
-      });
-
-      it('should validate application name strings', () => {
-        const schema = Schema.applicationName();
-        expect(() => schema.parse(123)).toThrow();
-        expect(() => schema.parse(null)).toThrow();
-        expect(() => schema.parse(undefined)).toThrow();
-      });
-    });
-
-    // describe('organizationId', () => {
-    //   it('should return a string schema with 25 character length requirement', () => {
-    //     const schema = Schema.organizationId();
-    //     expect(schema).toBeInstanceOf(z.ZodString);
-    //     expect(schema.parse('1234567890123456789012345')).toBe('1234567890123456789012345');
-    //   });
-
-    //   it('should reject organization IDs not exactly 25 characters', () => {
-    //     const schema = Schema.organizationId();
-    //     expect(() => schema.parse('123456789012345678901234567')).toThrow(
-    //       'Organization ID must be 25 characters long'
-    //     );
-    //     expect(() => schema.parse('12345678901234567890123456')).toThrow(
-    //       'Organization ID must be 25 characters long'
-    //     );
-    //     expect(() => schema.parse('')).toThrow('Organization ID must be 25 characters long');
-    //   });
-    // });
-
     describe('organizationName', () => {
       it('should return a string schema for organization names', () => {
         const schema = Schema.organizationName();
@@ -683,9 +648,53 @@ describe('Helper Module', () => {
         expect(await handler({})).toBe(original);
       });
     });
+
+    type Wrap = (fail: () => Promise<never>) => (params: object) => Promise<unknown>;
+    const wrappers: [string, Wrap][] = [
+      ['trace', fail => ToolWrapper.trace('failing-tool', fail) as ReturnType<Wrap>],
+      [
+        'traceWithMetrics',
+        fail => ToolWrapper.traceWithMetrics('failing-tool', fail) as ReturnType<Wrap>,
+      ],
+    ];
+
+    describe.each(wrappers)('%s with an API error', (_, wrap) => {
+      const failWith = (message: string): Promise<unknown> => {
+        const response = new globalThis.Response(null, { status: 504 });
+        const handler = wrap(async () => {
+          throw new ResponseError(response, message);
+        });
+        return handler({}).catch((error: unknown) => error);
+      };
+
+      it.each([
+        '\n<!DOCTYPE html>\n<html><h1>Error 504</h1></html>',
+        '<html lang="en"></html>',
+        // The default error page of Fastly and Varnish starts with an XML declaration.
+        '\n<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN">\n<html></html>',
+      ])('keeps only the status when the body is an HTML page: %j', async page => {
+        const error = await failWith(`HTTP 504 Gateway Timeout – ${page}`);
+
+        expect(error).toBeInstanceOf(ResponseError);
+        expect((error as ResponseError).message).toBe('HTTP 504 Gateway Timeout');
+        expect((error as ResponseError).response.status).toBe(504);
+      });
+
+      // A JSON body can hold HTML in a field: the caller needs the rest of it.
+      it.each(['{"message":"Use <html> tags"}', 'upstream timed out'])(
+        'keeps a body that is not an HTML page: %j',
+        async body => {
+          const error = await failWith(`HTTP 504 Gateway Timeout – ${body}`);
+
+          expect((error as ResponseError).message).toBe(`HTTP 504 Gateway Timeout – ${body}`);
+        }
+      );
+    });
   });
 
   describe('forwardUpstream401', () => {
+    const challenge = { 'www-authenticate': 'Bearer error="invalid_token"' };
+
     function makeResponseError(status: number, body: string, headers?: Record<string, string>) {
       const h = new Headers(headers);
       const response = new globalThis.Response(body, { status, headers: h });
@@ -713,13 +722,25 @@ describe('Helper Module', () => {
     });
 
     it('should return null when no requestContext store', async () => {
-      const err = makeResponseError(401, 'unauthorized');
+      const err = makeResponseError(401, 'unauthorized', challenge);
       const result = await forwardUpstream401(err);
       expect(result).toBeNull();
     });
 
+    // The continuous profiling API answers this to a valid token.
+    it('should leave a 401 without a challenge to the caller as a tool error', async () => {
+      const store: { upstream401?: globalThis.Response } = {};
+
+      const result = await requestContext.run(store, () =>
+        forwardUpstream401(makeResponseError(401, ''))
+      );
+
+      expect(result).toBeNull();
+      expect(store.upstream401).toBeUndefined();
+    });
+
     it('should return null for non-401 ResponseError', async () => {
-      const err = makeResponseError(403, 'forbidden');
+      const err = makeResponseError(403, 'forbidden', challenge);
       const result = await forwardUpstream401(err);
       expect(result).toBeNull();
     });
@@ -735,7 +756,7 @@ describe('Helper Module', () => {
       const store = { upstream401: first };
 
       const result = await requestContext.run(store, () =>
-        forwardUpstream401(makeResponseError(401, 'second'))
+        forwardUpstream401(makeResponseError(401, 'second', challenge))
       );
 
       expect(result).toBeNull();

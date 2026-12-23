@@ -123,8 +123,6 @@ export function profilesWithUrl(result: unknown, full: boolean): unknown {
  * @param adapter - The MCP adapter instance to register tools with
  */
 export function registerProfiling(adapter: McpAdapter): void {
-  log.info('Register Profiling Handlers');
-
   adapter.server.registerTool(
     'list-environment-profiles',
     {
@@ -214,7 +212,6 @@ export function registerProfiling(adapter: McpAdapter): void {
               'get-environment-profile-recommendations.'
           ),
         view: z.enum(['profile', 'graph', 'timeline', 'subprofiles']),
-        full: Schema.full(),
       }),
     },
     ToolWrapper.trace('get-environment-profile', async input => {
@@ -235,7 +232,7 @@ export function registerProfiling(adapter: McpAdapter): void {
               : await api.blackfireProfileSubprofilesRaw(request);
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 }
