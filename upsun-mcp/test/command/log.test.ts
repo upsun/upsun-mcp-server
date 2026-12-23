@@ -22,7 +22,6 @@ const overviewBody = {
     {
       timestamp: 1763370000,
       values: [{ severity: 'ERROR', count: 3 }],
-      _links: { self: { href: '/slot' } },
     },
   ],
   filters: { fields: { severities: ['ERROR', 'INFO'] } },
@@ -251,7 +250,7 @@ describe('Log Command Module', () => {
       );
     });
 
-    it('returns the API keys and strips _links from each time slot by default', async () => {
+    it('returns the raw API body, with the API keys', async () => {
       respondWith(200, overviewBody);
 
       const result = await toolCallbacks['get-environment-log-overview']({
@@ -259,25 +258,6 @@ describe('Log Command Module', () => {
         environment_name: 'main',
         from: 1,
         to: 2,
-      });
-
-      expect(parsedText(result)).toEqual({
-        data: [{ timestamp: 1763370000, values: [{ severity: 'ERROR', count: 3 }] }],
-        filters: overviewBody.filters,
-        _total: 3,
-        _links: overviewBody._links,
-      });
-    });
-
-    it('returns the raw API body when full is true', async () => {
-      respondWith(200, overviewBody);
-
-      const result = await toolCallbacks['get-environment-log-overview']({
-        project_id: 'abcdefghijklm',
-        environment_name: 'main',
-        from: 1,
-        to: 2,
-        full: true,
       });
 
       expect(parsedText(result)).toEqual(overviewBody);

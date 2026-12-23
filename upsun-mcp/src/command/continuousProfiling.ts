@@ -19,7 +19,6 @@ import {
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
-import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 import {
   filterMode,
@@ -239,7 +238,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
         'runtime version: see ' +
         'https://developer.upsun.com/docs/observability/application-metrics/<lang>.md ' +
         '(php, python, rust, java, go, nodejs, ruby).',
-      inputSchema: z.object({ ...environmentShape, ...optionalTimeRange, full: Schema.full() }),
+      inputSchema: z.object({ ...environmentShape, ...optionalTimeRange }),
     },
     ToolWrapper.trace('list-continuous-profiling-apps', async input => {
       log.debug(`List continuous profiling apps of Environment ${input.environment_name}`);
@@ -253,7 +252,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       });
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -265,7 +264,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
         'Get the filter values (runtime, versions, architecture, OS, probe version) of the ' +
         'continuous profiling data of an application. ' +
         APP_HELP,
-      inputSchema: z.object({ ...appShape, full: Schema.full() }),
+      inputSchema: z.object(appShape),
     },
     ToolWrapper.trace('get-continuous-profiling-filters', async input => {
       log.debug(`Get continuous profiling filters of app ${input.app}`);
@@ -274,7 +273,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       ).getApplicationFilterRaw(appRequest(input));
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -283,7 +282,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
     {
       annotations: { readOnlyHint: true },
       description: 'Get the continuous profiling timeline of an application. ' + APP_HELP,
-      inputSchema: z.object({ ...appShape, full: Schema.full() }),
+      inputSchema: z.object(appShape),
     },
     ToolWrapper.trace('get-continuous-profiling-timeline', async input => {
       log.debug(`Get continuous profiling timeline of app ${input.app}`);
@@ -292,7 +291,7 @@ export function registerContinuousProfiling(adapter: McpAdapter): void {
       ).getApplicationTimelineRaw(appRequest(input));
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 

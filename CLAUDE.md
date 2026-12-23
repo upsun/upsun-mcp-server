@@ -12,9 +12,11 @@ only in a release PR.
 2. Export it from `src/command/index.ts`.
 3. Call it in the `UpsunMcpServer` constructor (`src/mcpUpsun.ts`).
 
-Read tools add `full: Schema.full()` to the schema and return
-`Response.json(full ? result : lean(result))`. For an enveloped list, pass
-`lean(result, { itemsKey: 'items' })` so the pagination links survive.
+A read tool returns `Response.json(result)`. Only when its raw JSON (`*Raw()`, or
+a direct request) has `_links` or fields to leave out, add `full: Schema.full()`
+to the schema and return `Response.json(full ? result : lean(result))`. For an
+enveloped list, pass `lean(result, { itemsKey: 'items' })` so the pagination
+links survive.
 
 A tool throws `ClientError` (`src/core/errorReporting.ts`) for an input error
 that the caller can fix. Sentry gets every other error.
@@ -22,8 +24,11 @@ that the caller can fix. Sentry gets every other error.
 ## Gotchas
 
 - Write tools are off by default; only the `enable-write` header enables them.
-- The Upsun SDK's `list()` returns snake_case HAL; `info()`/`get()` return
-  camelCase objects. The `.d.ts` types don't reflect this.
+- The Upsun SDK converts each response to its model, lists included: camelCase
+  fields, `Date` values, and no field that the API spec does not define (`_links`
+  on most models). Exception: a task of a deployment keeps its unknown fields,
+  with their raw names. `list-activity` and the SDK's `*Raw()` calls read the
+  raw JSON: snake_case, with `_links`.
 - HTTP is stateless and serves MCP 2026-07-28 and 2025-era clients: each
   request to `/mcp` gets a fresh `UpsunMcpServer`, so state can't persist
   between requests. The one exception: API-key `UpsunClient`s (and their access

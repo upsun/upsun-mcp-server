@@ -97,16 +97,49 @@ const redactsBasicAuth = (text: string): void => {
   expect(text).toContain(`"${FIXTURE_BASIC_AUTH.user}": "[redacted]"`);
 };
 
+/** The SDK converts each item of a list, as it does a single object: camelCase, with no HAL block. */
+const itemsAreSdkModels = (text: string): void => {
+  for (const item of json(text) as object[]) {
+    expect(item).toHaveProperty('createdAt');
+    expect(item).not.toHaveProperty('_links');
+  }
+};
+const capabilitiesAreNames = (organization: { capabilities?: unknown }): void => {
+  const { capabilities } = organization;
+  expect(Array.isArray(capabilities)).toBe(true);
+  for (const name of capabilities as unknown[]) {
+    expect(typeof name).toBe('string');
+  }
+};
+/** The default reply leaves out the variables, which can hold secrets. */
+const hidesVariables = (text: string): void => {
+  const deployment = json(text) as Record<string, Record<string, object> | undefined>;
+  for (const key of ['webapps', 'workers', 'tasks', 'services']) {
+    for (const entry of Object.values(deployment[key] ?? {})) {
+      expect(entry).not.toHaveProperty('variables');
+    }
+  }
+};
+
 /**
  * One row per call of a read tool. Add a row when a tool is added or a bug is fixed;
  * the coverage test fails while a read tool has no row.
  */
 const CASES: ToolCase[] = [
-  { tool: 'list-organization', args: () => ({}) },
+  {
+    tool: 'list-organization',
+    args: () => ({}),
+    check: text => {
+      const { items } = json(text) as { items: object[] };
+      expect(items.length).toBeGreaterThan(0);
+      items.forEach(capabilitiesAreNames);
+    },
+  },
   {
     tool: 'info-organization',
     args: f => ({ organization_id: f.organizationId }),
     needs: 'organizationId',
+    check: text => capabilitiesAreNames(json(text) as object),
   },
   {
     tool: 'list-project',
@@ -115,27 +148,29 @@ const CASES: ToolCase[] = [
   },
   { tool: 'info-project', args: f => ({ project_id: f.projectId }) },
 
-  { tool: 'list-environment', args: f => ({ project_id: f.projectId }), check: redactsBasicAuth },
   {
-    name: 'list-environment with full',
     tool: 'list-environment',
-    args: f => ({ project_id: f.projectId, full: true }),
-    check: redactsBasicAuth,
+    args: f => ({ project_id: f.projectId }),
+    check: text => {
+      redactsBasicAuth(text);
+      itemsAreSdkModels(text);
+    },
   },
   { tool: 'info-environment', args: env, check: redactsBasicAuth },
-  {
-    name: 'info-environment with full',
-    tool: 'info-environment',
-    args: f => ({ ...env(f), full: true }),
-    check: redactsBasicAuth,
-  },
   {
     tool: 'get-environment-urls',
     args: env,
     needs: 'primaryRoute',
     check: (text, f) => expect(text).toContain(f.primaryRoute),
   },
-  { tool: 'get-environment-deployment', args: env, check: redactsBasicAuth },
+  {
+    tool: 'get-environment-deployment',
+    args: env,
+    check: text => {
+      redactsBasicAuth(text);
+      hidesVariables(text);
+    },
+  },
   {
     name: 'get-environment-deployment with full',
     tool: 'get-environment-deployment',
@@ -170,7 +205,11 @@ const CASES: ToolCase[] = [
     needs: 'primaryRoute',
     check: (text, f) => expect(json(text)).toMatchObject({ url: f.primaryRoute }),
   },
-  { tool: 'list-domain', args: f => ({ project_id: f.projectId }) },
+  {
+    tool: 'list-domain',
+    args: f => ({ project_id: f.projectId }),
+    check: itemsAreSdkModels,
+  },
   {
     tool: 'get-domain',
     args: f => ({ project_id: f.projectId, domain_name: f.domainName }),
@@ -220,7 +259,7 @@ const CASES: ToolCase[] = [
     },
   },
 
-  { tool: 'list-backup', args: env },
+  { tool: 'list-backup', args: env, check: itemsAreSdkModels },
   {
     // AI-232: real backup IDs have no fixed length.
     tool: 'get-backup',
@@ -228,7 +267,11 @@ const CASES: ToolCase[] = [
     needs: 'backupId',
     check: (text, f) => expect(text).toContain(f.backupId),
   },
-  { tool: 'list-certificate', args: f => ({ project_id: f.projectId }) },
+  {
+    tool: 'list-certificate',
+    args: f => ({ project_id: f.projectId }),
+    check: itemsAreSdkModels,
+  },
   {
     // AI-232: real certificate IDs have no fixed length.
     tool: 'get-certificate',

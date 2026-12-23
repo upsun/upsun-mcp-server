@@ -17,7 +17,6 @@ import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper } from '../core/helper.js';
 import { ClientError } from '../core/errorReporting.js';
-import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 import { requiredTimeRange } from '../core/observabilityArgs.js';
 
@@ -81,7 +80,6 @@ const logFilterShape = {
         'services, for example restarts and out-of-memory kills).'
     ),
   log_kinds_mode: filterMode('log kinds'),
-  full: Schema.full(),
 };
 
 type LogFilterInput = z.infer<z.ZodObject<typeof logFilterShape>>;
@@ -200,7 +198,7 @@ export function registerLog(adapter: McpAdapter): void {
       );
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result, { itemsKey: 'data' }));
+      return Response.json(result);
     })
   );
 
@@ -217,6 +215,7 @@ export function registerLog(adapter: McpAdapter): void {
         LOG_FACTS,
       inputSchema: {
         ...logFilterShape,
+        full: Schema.full(),
         cursor: z
           .string()
           .optional()

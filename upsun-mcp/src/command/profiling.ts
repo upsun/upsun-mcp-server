@@ -212,7 +212,6 @@ export function registerProfiling(adapter: McpAdapter): void {
               'get-environment-profile-recommendations.'
           ),
         view: z.enum(['profile', 'graph', 'timeline', 'subprofiles']),
-        full: Schema.full(),
       }),
     },
     ToolWrapper.trace('get-environment-profile', async input => {
@@ -233,7 +232,7 @@ export function registerProfiling(adapter: McpAdapter): void {
               : await api.blackfireProfileSubprofilesRaw(request);
       const result = await response.raw.json();
 
-      return Response.json(input.full ? result : lean(result));
+      return Response.json(result);
     })
   );
 }

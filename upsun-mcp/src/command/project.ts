@@ -9,7 +9,6 @@
 import { z } from 'zod';
 import { McpAdapter } from '../core/adapter.js';
 import { Response, Schema, ToolWrapper, toSdkPagination } from '../core/helper.js';
-import { lean } from '../core/lean.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('MCP:Tool:project-commands');
@@ -117,14 +116,13 @@ export function registerProject(adapter: McpAdapter): void {
       description: 'Get information of upsun project',
       inputSchema: {
         project_id: Schema.projectId(),
-        full: Schema.full(),
       },
     },
-    ToolWrapper.trace('info-project', async ({ project_id, full }) => {
+    ToolWrapper.trace('info-project', async ({ project_id }) => {
       log.debug(`Get Information of Project: ${project_id}`);
       const result = await adapter.client.projects.info(project_id);
 
-      return Response.json(full ? result : lean(result));
+      return Response.json(result);
     })
   );
 
@@ -146,19 +144,18 @@ export function registerProject(adapter: McpAdapter): void {
       inputSchema: {
         organization_id: Schema.organizationId(),
         ...Schema.pagination(),
-        full: Schema.full(),
       },
     },
     ToolWrapper.traceWithMetrics(
       'list-project',
-      async ({ organization_id, page_size, page_link, full }) => {
+      async ({ organization_id, page_size, page_link }) => {
         log.debug(`List all my projects in Organization: ${organization_id}`);
         const result = await adapter.client.projects.list(
           organization_id,
           toSdkPagination({ page_size, page_link })
         );
 
-        return Response.json(full ? result : lean(result, { itemsKey: 'items' }));
+        return Response.json(result);
       },
       result => ({
         'result.has_content': !!result,
