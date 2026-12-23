@@ -652,16 +652,18 @@ describe('Helper Module', () => {
         return handler({}).catch((error: unknown) => error);
       };
 
-      it.each(['\n<!DOCTYPE html>\n<html><h1>Error 504</h1></html>', '<html lang="en"></html>'])(
-        'keeps only the status when the body is an HTML page: %j',
-        async page => {
-          const error = await failWith(`HTTP 504 Gateway Timeout – ${page}`);
+      it.each([
+        '\n<!DOCTYPE html>\n<html><h1>Error 504</h1></html>',
+        '<html lang="en"></html>',
+        // The default error page of Fastly and Varnish starts with an XML declaration.
+        '\n<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN">\n<html></html>',
+      ])('keeps only the status when the body is an HTML page: %j', async page => {
+        const error = await failWith(`HTTP 504 Gateway Timeout – ${page}`);
 
-          expect(error).toBeInstanceOf(ResponseError);
-          expect((error as ResponseError).message).toBe('HTTP 504 Gateway Timeout');
-          expect((error as ResponseError).response.status).toBe(504);
-        }
-      );
+        expect(error).toBeInstanceOf(ResponseError);
+        expect((error as ResponseError).message).toBe('HTTP 504 Gateway Timeout');
+        expect((error as ResponseError).response.status).toBe(504);
+      });
 
       // A JSON body can hold HTML in a field: the caller needs the rest of it.
       it.each(['{"message":"Use <html> tags"}', 'upstream timed out'])(

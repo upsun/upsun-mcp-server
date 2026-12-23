@@ -302,7 +302,8 @@ export class Response {
 }
 
 // The Upsun SDK appends the response body to the message: `HTTP 504 Gateway Timeout – <body>`.
-const HTML_BODY_PATTERN = /^(HTTP \d{3} [^–\n]*?) – \s*<(?:!doctype html|html)\b[\s\S]*$/i;
+const HTML_BODY_PATTERN =
+  /^(HTTP \d{3} [^–\n]*?) – \s*(?:<\?xml\b[^>]*\?>\s*)?<(?:!doctype html|html)\b[\s\S]*$/i;
 
 /** Removes the HTML error page of a proxy from the message of an API error. */
 function withoutHtmlPage(error: unknown): unknown {
