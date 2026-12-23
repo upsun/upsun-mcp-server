@@ -57,7 +57,7 @@ export function registerProject(adapter: McpAdapter): void {
       ToolWrapper.trace(
         'create-project',
         async ({ organization_id, name, default_branch, region_host }) => {
-          Assert.notEmpty({ organization_id, region_host, name });
+          Assert.notEmpty({ organization_id, region_host, name, default_branch });
           log.debug(`Create Project: ${name} in Organization: ${organization_id}`);
           // Do not poll the status here. The platform revokes the caller's access token before the
           // project is active, and a client that gets a 401 sends this call again.

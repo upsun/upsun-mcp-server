@@ -36,9 +36,10 @@ const VALID: Record<string, string> = {
 interface Property {
   type?: string;
   enum?: string[];
+  default?: unknown;
 }
 
-describe('an empty required parameter', () => {
+describe('an empty parameter that is required or has a default value', () => {
   it('gives an error that names it, with no API request and no Sentry event, in every tool', async () => {
     const wrong: string[] = [];
     let calls = 0;
@@ -68,18 +69,13 @@ describe('an empty required parameter', () => {
         tool,
         missing: [],
       });
-      for (const name of required) {
-        if (properties[name].type === 'string' && !properties[name].enum) {
+      for (const [name, property] of Object.entries(properties)) {
+        const needsValue = required.includes(name) || property.default !== undefined;
+        if (needsValue && property.type === 'string' && !property.enum) {
           await checkEmpty(tool, args, name);
         }
       }
     }
-    // It has a default value, so the input schema does not list it as required.
-    await checkEmpty(
-      'create-project',
-      { organization_id: SEED.organizationId, name: 'New' },
-      'region_host'
-    );
 
     expect(wrong).toEqual([]);
     expect(calls).toBeGreaterThan(100);

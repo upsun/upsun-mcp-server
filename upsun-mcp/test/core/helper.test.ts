@@ -279,7 +279,7 @@ describe('Helper Module', () => {
     it('refuses empty values with a ClientError that names each one', () => {
       const check = () => Assert.notEmpty({ project_id: '', environment_name: 'main', key: '' });
       expect(check).toThrow(ClientError);
-      expect(check).toThrow('Required parameter is empty: project_id, key.');
+      expect(check).toThrow('Parameter must not be empty: project_id, key.');
     });
 
     it('accepts values that are not empty', () => {

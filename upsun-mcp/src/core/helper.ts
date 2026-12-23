@@ -232,16 +232,16 @@ function extractPageSize(url: URL): number | undefined {
 /** Checks on tool input that the input schema does not make. */
 export class Assert {
   /**
-   * Refuses an empty string in a required parameter. The input schemas accept it, because the
-   * OpenAPI spec defines no minimum length.
+   * Refuses an empty string in a parameter that needs a value. The input schemas accept it,
+   * because the OpenAPI spec defines no minimum length.
    *
-   * @param values - The required parameters, by name
+   * @param values - The parameters to check, by name
    * @throws ClientError that names each empty parameter
    */
   static notEmpty(values: Record<string, unknown>): void {
     const empty = Object.keys(values).filter(name => values[name] === '');
     if (empty.length > 0) {
-      throw new ClientError(`Required parameter is empty: ${empty.join(', ')}.`);
+      throw new ClientError(`Parameter must not be empty: ${empty.join(', ')}.`);
     }
   }
 }
